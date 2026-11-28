@@ -10,11 +10,14 @@ if [[ ${DFM_UNIVERSAL:-0} == 1 ]]; then
   # Each step on its own line: set -e doesn't stop at a failure inside an && list.
   ARM=($BUILD_ARGS --triple arm64-apple-macosx14.0) X86=($BUILD_ARGS --triple x86_64-apple-macosx14.0)
   BIN_DIR=$(swift build $ARM --show-bin-path) BIN=.build/Kermo-universal
-  rm -f $BIN $BIN-arm64
+  rm -rf $BIN $BIN-arm64 $BIN-arm64.dSYM $BIN-x86_64.dSYM
   swift build $ARM
   cp $BIN_DIR/DFileManager $BIN-arm64
+  cp -R $BIN_DIR/DFileManager.dSYM $BIN-arm64.dSYM   # each build's symbols, for package.sh: the next build writes over them
   swift build $X86
-  lipo -create -output $BIN $BIN-arm64 $(swift build $X86 --show-bin-path)/DFileManager
+  X86_DIR=$(swift build $X86 --show-bin-path)
+  lipo -create -output $BIN $BIN-arm64 $X86_DIR/DFileManager
+  cp -R $X86_DIR/DFileManager.dSYM $BIN-x86_64.dSYM
 else
   BIN_DIR=$(swift build $BUILD_ARGS --show-bin-path)
   swift build $BUILD_ARGS

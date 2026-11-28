@@ -19,13 +19,26 @@ VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' $APP/Co
 DMG=dist/Kermo-${VERSION}-universal.dmg
 PKG=dist/Kermo-${VERSION}-universal.pkg
 ZIP=dist/Kermo-${VERSION}-universal.zip
+DSYM=dist/symbols/Kermo-${VERSION}-universal.dSYM.zip   # its own folder: no glob over dist/ attaches it to a release
 STAGE=$(mktemp -d)
+SYMS=$(mktemp -d)
 PLIST=$(mktemp)
-trap 'rm -rf $STAGE $PLIST' EXIT
+trap 'rm -rf $STAGE $SYMS $PLIST' EXIT
 
-mkdir -p dist
-rm -f $DMG $DMG.sha256 $PKG $PKG.sha256 $ZIP dist/latest.json   # latest.json: tools/release-notes.py, after this
+mkdir -p dist/symbols
+rm -f $DMG $DMG.sha256 $PKG $PKG.sha256 $ZIP $DSYM dist/latest.json   # latest.json: tools/release-notes.py, after this
 ditto --noextattr --noacl $APP $STAGE/Kermo.app
+# The symbol table was 40% of the binary, with this Mac's paths in it, and nothing at run time reads it: it goes, and
+# the names stay in a dSYM for reading a crash report (atos -o … -l …). That has the paths too: kept here, never
+# attached to a release. build/Kermo.app keeps its symbols.
+BIN=$STAGE/Kermo.app/Contents/MacOS/Kermo
+cp -R .build/Kermo-universal-x86_64.dSYM $SYMS/Kermo.dSYM   # the later copy: what else is in it is this run's for both
+lipo -create -output $SYMS/Kermo.dSYM/Contents/Resources/DWARF/DFileManager .build/Kermo-universal-{arm64,x86_64}.dSYM/Contents/Resources/DWARF/DFileManager
+codesign --remove-signature $STAGE/Kermo.app   # build.sh's: strip would warn that it breaks it; signed anew below
+strip -rSTx $BIN
+uuids() { dwarfdump --uuid $1 | awk '{print $2, $3}' | sort }
+[[ -n $(uuids $BIN) && $(uuids $BIN) == $(uuids $SYMS/Kermo.dSYM) ]] || { echo "package.sh: the dSYM isn't this binary's: \`dwarfdump --uuid\` of the two doesn't match." >&2; exit 1; }
+ditto -c -k --norsrc --noextattr --keepParent $SYMS/Kermo.dSYM $DSYM
 # One certificate for every release: macOS keeps Full Disk Access and other grants across updates (ad hoc, each
 # build is a new app to it). Not notarized all the same: the first launch still needs Open Anyway.
 ID="Kermo Release Signing"
@@ -64,3 +77,4 @@ hdiutil verify $DMG >/dev/null
 echo "→ $PKG"
 echo "→ $DMG"
 echo "→ $ZIP"
+echo "→ $DSYM (keep it; not for the release)"

@@ -9,10 +9,14 @@ Release:
 1. Set CFBundleShortVersionString in build.sh to the new version.
 2. Rename [Unreleased] to [X.Y] - YYYY-MM-DD, start a new empty [Unreleased], and add the link at the bottom.
 3. Commit, `git tag vX.Y`, `./package.sh` (it refuses uncommitted changes and a HEAD without that tag; it signs with “Kermo Release Signing”, made once by `./cert.sh "Kermo Release Signing"`; keep its backup), `python3 tools/release-notes.py X.Y [lead.md]`, then attach dist/*.dmg, *.pkg, their .sha256, the .zip (Install and Relaunch takes it) and dist/latest.json (the daily check reads it) to the GitHub release with dist/Kermo-X.Y-notes.md as its notes.
-4. `tools/release-stats.sh`: how many checks and installs each release had — and, right after publishing, whether the release's latest.json has its tag and every file it names attached (it says so and exits 1 if not).
+4. Keep dist/symbols/Kermo-X.Y-universal.dSYM.zip (back it up) and never attach it: it holds the function names stripped from the shipped app, and this Mac's paths. A release's crash report names functions wrongly or not at all: read its addresses with `atos -o Kermo.dSYM/Contents/Resources/DWARF/DFileManager -arch arm64 -l <load address> <addresses>`.
+5. `tools/release-stats.sh`: how many checks and installs each release had — and, right after publishing, whether the release's latest.json has its tag and every file it names attached (it says so and exits 1 if not).
 -->
 
 ## [Unreleased]
+
+### Changed
+- Kermo is a smaller download and takes less disk: about 16 MB zipped (was 20) and 33 MB installed (was 55). Nothing else changes.
 
 ## [2.3] - 2026-11-28
 
