@@ -18,6 +18,9 @@ Release:
 ### Changed
 - Kermo is a smaller download and takes less disk: about 16 MB zipped (was 20) and 33 MB installed (was 55). Nothing else changes.
 
+### Fixed
+- A tab's close button stands out now: a filled circle, and a long title no longer runs under it (terminal, panel and editor tabs).
+
 ## [2.3] - 2026-11-28
 
 ### Changed

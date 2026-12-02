@@ -2468,7 +2468,14 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         style.lineBreakMode = .byTruncatingMiddle
-        let text = NSMutableAttributedString(string: "     ")   // padding keeps the title clear of the ×
+        // Room for the ×: a blank image after the title, so the cell keeps the title out of it — trailing spaces
+        // were dropped when a long title got shortened, and it ran under the ×. The same room before keeps it centered.
+        let room = NSImage(size: NSSize(width: 16, height: 1))
+        b.image = room
+        b.imagePosition = .imageTrailing
+        let pad = NSTextAttachment()
+        (pad.image, pad.bounds) = (room, NSRect(x: 0, y: 0, width: 16, height: 1))
+        let text = NSMutableAttributedString(attachment: pad)
         let plain = current ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
         let font = italic ? NSFontManager.shared.convert(plain, toHaveTrait: .italicFontMask) : plain
         for (n, (lead, title)) in parts.enumerated() {
@@ -2476,20 +2483,19 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             if let lead { text.append(lead); text.append(NSAttributedString(string: " ")) }
             text.append(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: current ? NSColor.labelColor : NSColor.secondaryLabelColor]))
         }
-        text.append(NSAttributedString(string: "     "))
         text.addAttributes([.paragraphStyle: style], range: NSRange(location: 0, length: text.length))
-        text.addAttribute(.font, value: NSFont.systemFont(ofSize: size), range: NSRange(location: 0, length: 5))
         b.attributedTitle = text
         b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         b.refusesFirstResponder = true
         b.state = current ? .on : .off
         b.tag = i
         b.toolTip = tip
-        let x = NSButton(image: Symbol.close.image("Close Tab")
-            .withSymbolConfiguration(.init(pointSize: 8, weight: .bold))!, target: target, action: close)
+        // A filled circle: easy to spot and to hit on any tab, light or dark.
+        let x = NSButton(image: Symbol.remove.image("Close Tab")
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold).applying(.init(paletteColors: [.white, .systemGray])))!,
+                         target: target, action: close)
         x.isBordered = false
         x.refusesFirstResponder = true
-        x.contentTintColor = .secondaryLabelColor
         x.tag = i
         x.toolTip = closeTip
         x.translatesAutoresizingMaskIntoConstraints = false
