@@ -74,11 +74,11 @@ extension AppDelegate {
     /// command, Send waits for the prompt. Execute asks Touch ID for a locked server, asks on production every time
     /// (↩ = Cancel, on `askOn`) and goes into its production log (`path`: the file it came from; `sha256`: its hash, taken
     /// there once production's question passed — nil, the line has none; `file`: the question names it, not the text;
-    /// `asked`: the caller put production's question already — Touch ID still asks if the unlock ran out). `fresh`: a
+    /// `prodAsked`: the caller put production's question already — Touch ID still asks if the unlock ran out). `fresh`: a
     /// server's text goes into a new SSH tab only, never one that may be someone else's (root) by now. `say`: words
     /// meanwhile.
     func toTerminal(_ text: String, run: Bool, on target: SFTPTarget?, folder: String?, path: String?, owner: AnyObject,
-                    askOn: NSWindow?, say: @escaping @MainActor (String) -> Void = { _ in }, file: String? = nil, asked prodAsked: Bool = false,
+                    askOn: NSWindow?, say: @escaping @MainActor (String) -> Void = { _ in }, file: String? = nil, prodAsked: Bool = false,
                     fresh: Bool = false, sha256: (() async -> String?)? = nil) async -> ToTerminal {
         let body: String
         switch TerminalText.checked(text) {
@@ -112,7 +112,7 @@ extension AppDelegate {
         let sum = hashes ? await sha256?() : nil, unhashed = hashes && sum == nil ? " — the log has no SHA-256: the server gave none" : ""
         // The tab, chosen now (a question may have stood a while): the owner's, the current one, else a new one — on
         // production only the one the question named.
-        var mineNow = fresh && user != nil ? nil : own()
+        var mineNow = own()
         if run, let target, SavedServer.isProd(target), mineNow !== asked {
             if asked != nil { return .notSent("The SSH tab the question named is busy now — nothing run") }
             mineNow = nil

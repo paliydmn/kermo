@@ -106,11 +106,12 @@ import Testing
 
     let p = Process(), out = Pipe()
     p.executableURL = URL(fileURLWithPath: "/bin/sh")
-    p.arguments = ["-c", RunFile.folderCommand(base: ShellContext.quote(base))]
+    let (command, name) = RunFile.folderCommand(base: ShellContext.quote(base))
+    p.arguments = ["-c", command]
     p.standardOutput = out
     try p.run()
     p.waitUntilExit()
-    let made = try #require(RunFile.folder(from: String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)))
+    let made = try #require(RunFile.folder(from: String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self), name: name))
     #expect((made as NSString).deletingLastPathComponent == (base as NSString).resolvingSymlinksInPath)
     let left = Set(try fm.contentsOfDirectory(atPath: base))
     #expect(left == ["k-00000000000000bb", "k-00000000000000cc", "old-other", "keep", (made as NSString).lastPathComponent], "only the old k- folder went")
@@ -119,10 +120,12 @@ import Testing
 }
 
 @Test func runFolderAnswerIsTakenOnlyWhole() {
-    #expect(RunFile.folder(from: "/home/u/.cache/kermo/run/k-0123456789abcdef\n") == "/home/u/.cache/kermo/run/k-0123456789abcdef")
-    for bad in ["", "k-0123456789abcdef", "/a/k-0123456789abcdeg", "/a/k-0123456789abcde", "/a/b\n/a/k-0123456789abcdef",
-                "/a\u{1b}[2J/k-0123456789abcdef", "/a/k-0123456789ABCDEF", "motd\n/a/k-0123456789abcdef"] {
-        #expect(RunFile.folder(from: bad) == nil, "\(bad)")
+    let name = "k-0123456789abcdef", path = "/home/u/.cache/kermo/run/" + name
+    #expect(RunFile.folder(from: path + "\n", name: name) == path)
+    #expect(RunFile.folder(from: "Welcome!\n" + path + "\n", name: name) == path, "a banner before it")
+    for bad in ["", name, "/a/k-0123456789abcdee", "/a/b", path + "\njunk", "/a\u{1b}[2J/" + name, "rel/" + name] {
+        #expect(RunFile.folder(from: bad, name: name) == nil, "\(bad)")
     }
-    #expect(RunFile.folderCommand(base: "b") != RunFile.folderCommand(base: "b"), "a new name each time")
+    let (a, n1) = RunFile.folderCommand(base: "b"), (b, n2) = RunFile.folderCommand(base: "b")
+    #expect(a != b && n1 != n2 && a.hasPrefix("sh -c '") && n1.count == 18, "a new name each time, through sh")
 }

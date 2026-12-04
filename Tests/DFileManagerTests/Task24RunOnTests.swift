@@ -228,8 +228,11 @@ extension ServerLockTests {
         prod.prod = true
         ServerLock.servers = { [prod] }
         var asked: [String] = []
-        AppDelegate.answering = { q, buttons, safe in asked.append(q); return safe ?? buttons.count - 1 }   // ↩
+        AppDelegate.answering = { q, buttons, safe in asked.append(q); #expect(safe == buttons.count - 1, "↩ is Cancel"); return safe ?? buttons.count - 1 }   // ↩
         let mine = RunPlace(target: nil, path: src + "/tool", run: me, size: Int64(script.count))
+        // A name the terminal won't take: refused before anything is asked or copied.
+        await a.runCopy(.init(target: nil, path: src + "/a\u{1b}b", run: me, size: 1), on: server, typed: false)
+        #expect(asked.isEmpty && folders(dir + "/there").isEmpty && a.active.statusText == TerminalText.Refusal.control.words)
         await a.runCopy(mine, on: server, typed: false)
         #expect(asked.count == 1 && asked[0].hasPrefix("Copy “tool” to ") && asked[0].hasSuffix(" and run it there?") && folders(dir + "/there").isEmpty)
         AppDelegate.answering = { q, _, _ in asked.append(q); return 0 }   // ⌘↩ Copy and Run
