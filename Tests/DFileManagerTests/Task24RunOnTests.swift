@@ -283,9 +283,9 @@ extension ServerLockTests {
         #expect(OutputWindow.keys(of: w)?.first?.key == "↩")
 
         // Past its wait: the choice; it said nothing yet, so Run in Terminal too. Wait More covers it again; Stop ends it.
-        OutputWindow.reportWait = 0.5
+        OutputWindow.reportWait = 1.5
         try put(Data("#!/bin/sh\nsleep 30\n".utf8), dir + "/slow", mode: 0o755)
-        OutputWindow.report("./slow", in: dir, on: nil, title: "Report — slow", again: { _ in false }, inTerminal: {}) { _ in }
+        OutputWindow.runReport("./slow", in: dir, on: nil, title: "Report — slow", again: { _ in false }, inTerminal: {}) { _ in }
         let s = try #require(window("slow"))
         #expect(s.docFrame?.cover != nil && s.docFrame?.cover is Banner == false, "running: a spinner and the time")
         await until("asked") { s.docFrame?.cover is Banner }
@@ -298,9 +298,17 @@ extension ServerLockTests {
         press("Wait 1 Min More")
         #expect(s.docFrame?.cover != nil && !(s.docFrame?.cover is Banner))
         await until("asked again") { s.docFrame?.cover is Banner }
-        press("Stop")
+        press("Show Output")
+        #expect(s.docFrame?.cover == nil && OutputWindow.keys(of: s)?.first?.title == "Stop", "the output as it comes; still running")
+        s.windowController?.cancelOperation(nil)   // ⎋
         await until("stopped") { s.docFrame?.text.hasPrefix("exit") == true }
-        #expect(s.docFrame?.cover == nil)
+        #expect(s.docFrame?.cover == nil && OutputWindow.keys(of: s)?.first?.key == "↩")
+
+        // Its folder gone before it starts: said, and over — not a spinner for ever.
+        OutputWindow.runReport("./x", in: dir + "/gone", on: nil, title: "Report — gone", again: { _ in false }, inTerminal: {}) { _ in }
+        let g = try #require(window("gone"))
+        await until("over") { g.docFrame?.text.hasPrefix("exit 127") == true }
+        #expect(g.docFrame?.cover == nil)
 
         // Production: asked, ↩ = Cancel — no window; Run — the log line, with how it ended.
         let t = SFTPTarget(host: "pr24@dfm-pr24r.invalid")
@@ -314,10 +322,11 @@ extension ServerLockTests {
         AppDelegate.answering = { _, _, _ in 0 }
         #expect(await a.reportFile(there))
         let x = try #require(window("x.sh"))
-        await until("over") { x.docFrame?.text.hasPrefix("exit") == true }   // ssh can't reach it: exit 255
-        Config.flush()
-        let logged = String(decoding: FileManager.default.contents(atPath: dir + "/audit.jsonl") ?? Data(), as: UTF8.self)
-        #expect(logged.contains("\"command\":\"bash x.sh\"") && logged.contains("\"exit\":") && !logged.contains("\"root\""), "\(logged)")
+        await until("over") { x.docFrame?.text.hasPrefix("exit 255") == true }   // ssh can't reach it
+        await until("logged") { Config.flush(); return (FileManager.default.contents(atPath: dir + "/audit.jsonl").map { String(decoding: $0, as: UTF8.self) } ?? "").contains("\"exit\":255") }
+        let logged = String(decoding: FileManager.default.contents(atPath: dir + "/audit.jsonl") ?? Data(), as: UTF8.self).split(separator: "\n")
+        #expect(logged.count == 2 && logged.allSatisfy { $0.contains("\"command\":\"bash x.sh\"") && !$0.contains("\"root\"") }
+                && !logged[0].contains("\"exit\"") && logged[1].contains("\"exit\":255"), "as it starts, and how it ended: \(logged)")
     }
 
     /// Production's log gets the hash `toTerminal` is handed, taken only once the question passed; nowhere else asks it.

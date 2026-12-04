@@ -73,56 +73,59 @@ import Testing
     return false
 }
 
-/// P15, one test (the quit half SIGTERMs every output window, so no other may be running then): "[exit N]" and the
-/// exit callback come after the last output, even from a child that outlives the shell by a moment — but a child
-/// that keeps the pipe (`sleep 30 &`, `./server &`) holds them only half a second; closing the output window, and
-/// quitting, end the whole process group — what the shell started too, also what it left behind after exiting —
-/// with a SIGKILL for whatever ignores the SIGTERM (quitting waits for it: there's no run loop after
-/// applicationWillTerminate), a window closed moments before quitting included; the quit confirmation counts the
-/// windows whose command (or its leftover) still runs.
-@MainActor @Test func exitComesAfterTheLastOutputAndClosingOrQuittingEndsTheProcessGroup() async throws {
-    _ = NSApplication.shared
-    let late = "(sleep 0.1; echo last) & exit 3"
-    let status: Int32 = await withCheckedContinuation { cont in
-        Shell.run(late, in: NSTemporaryDirectory()) { cont.resume(returning: $0) }
+extension ServerLockTests {
+    // Output windows are the app's: this counts them all (`Shell.busy`), so it takes its turn with Report On's.
+    /// P15, one test (the quit half SIGTERMs every output window, so no other may be running then): "[exit N]" and the
+    /// exit callback come after the last output, even from a child that outlives the shell by a moment — but a child
+    /// that keeps the pipe (`sleep 30 &`, `./server &`) holds them only half a second; closing the output window, and
+    /// quitting, end the whole process group — what the shell started too, also what it left behind after exiting —
+    /// with a SIGKILL for whatever ignores the SIGTERM (quitting waits for it: there's no run loop after
+    /// applicationWillTerminate), a window closed moments before quitting included; the quit confirmation counts the
+    /// windows whose command (or its leftover) still runs.
+    @Test func exitComesAfterTheLastOutputAndClosingOrQuittingEndsTheProcessGroup() async throws {
+        _ = NSApplication.shared
+        let late = "(sleep 0.1; echo last) & exit 3"
+        let status: Int32 = await withCheckedContinuation { cont in
+            Shell.run(late, in: NSTemporaryDirectory()) { cont.resume(returning: $0) }
+        }
+        let lateWindow = try #require(NSApp.windows.first { $0.isVisible && $0.title.hasSuffix(late) })
+        let text = try #require((lateWindow.docFrame?.scroll.documentView as? NSTextView)?.string)
+        lateWindow.close()
+        #expect(status == 3 && text == "last\n\n[exit 3]\n", Comment(rawValue: text))
+
+        let dir = NSTemporaryDirectory() + "dfm-review9-cmdline-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let command = "trap '' HUP TERM; sleep 30 & sleep 30; wait"
+
+        let closed = try await start(command, pidFile: dir + "/closed.pid")
+        defer { killpg(closed.pid, SIGKILL) }
+        closed.window.close()
+        #expect(await groupGone(closed.pid), "closing the window")
+
+        // The shell exits at once, a child of it keeps the group and the pipe: the exit callback comes anyway, the
+        // confirmation counts the window, closing it ends the child.
+        var exit: Int32?
+        let orphan = try await start("sleep 30 & exit 3", pidFile: dir + "/orphan.pid") { exit = $0 }
+        defer { killpg(orphan.pid, SIGKILL) }
+        for _ in 0..<40 where exit == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(exit == 3, "reported half a second after the exit, not when the child ends")
+        for _ in 0..<40 where kill(orphan.pid, 0) == 0 { try await Task.sleep(for: .milliseconds(50)) }   // the shell is reaped…
+        try #require(kill(orphan.pid, 0) == -1 && killpg(orphan.pid, 0) == 0, "…the group lives on")
+        #expect(Shell.busy == "1 command running in an output window (a split or combine stops part way)")
+        orphan.window.close()
+        #expect(await groupGone(orphan.pid), "closing the window after the shell is gone")
+        #expect(Shell.busy == nil)
+
+        let stopping = try await start(command, pidFile: dir + "/stopping.pid")
+        defer { killpg(stopping.pid, SIGKILL) }
+        let quit = try await start(command, pidFile: dir + "/quit.pid")
+        defer { killpg(quit.pid, SIGKILL); quit.window.close() }
+        #expect(Shell.busy == "2 commands running in an output window (a split or combine stops part way)")
+        stopping.window.close()   // ignores the SIGTERM: its SIGKILL would come in 2 s — quitting doesn't wait that long
+        Shell.terminateAll()
+        #expect(await groupGone(quit.pid, within: 10), "quitting")
+        #expect(await groupGone(stopping.pid, within: 10), "quitting, a window closed just before")
+        #expect(Shell.busy == nil)
     }
-    let lateWindow = try #require(NSApp.windows.first { $0.isVisible && $0.title.hasSuffix(late) })
-    let text = try #require((lateWindow.docFrame?.scroll.documentView as? NSTextView)?.string)
-    lateWindow.close()
-    #expect(status == 3 && text == "last\n\n[exit 3]\n", Comment(rawValue: text))
-
-    let dir = NSTemporaryDirectory() + "dfm-review9-cmdline-" + UUID().uuidString
-    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(atPath: dir) }
-    let command = "trap '' HUP TERM; sleep 30 & sleep 30; wait"
-
-    let closed = try await start(command, pidFile: dir + "/closed.pid")
-    defer { killpg(closed.pid, SIGKILL) }
-    closed.window.close()
-    #expect(await groupGone(closed.pid), "closing the window")
-
-    // The shell exits at once, a child of it keeps the group and the pipe: the exit callback comes anyway, the
-    // confirmation counts the window, closing it ends the child.
-    var exit: Int32?
-    let orphan = try await start("sleep 30 & exit 3", pidFile: dir + "/orphan.pid") { exit = $0 }
-    defer { killpg(orphan.pid, SIGKILL) }
-    for _ in 0..<40 where exit == nil { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(exit == 3, "reported half a second after the exit, not when the child ends")
-    for _ in 0..<40 where kill(orphan.pid, 0) == 0 { try await Task.sleep(for: .milliseconds(50)) }   // the shell is reaped…
-    try #require(kill(orphan.pid, 0) == -1 && killpg(orphan.pid, 0) == 0, "…the group lives on")
-    #expect(Shell.busy == "1 command running in an output window (a split or combine stops part way)")
-    orphan.window.close()
-    #expect(await groupGone(orphan.pid), "closing the window after the shell is gone")
-    #expect(Shell.busy == nil)
-
-    let stopping = try await start(command, pidFile: dir + "/stopping.pid")
-    defer { killpg(stopping.pid, SIGKILL) }
-    let quit = try await start(command, pidFile: dir + "/quit.pid")
-    defer { killpg(quit.pid, SIGKILL); quit.window.close() }
-    #expect(Shell.busy == "2 commands running in an output window (a split or combine stops part way)")
-    stopping.window.close()   // ignores the SIGTERM: its SIGKILL would come in 2 s — quitting doesn't wait that long
-    Shell.terminateAll()
-    #expect(await groupGone(quit.pid, within: 10), "quitting")
-    #expect(await groupGone(stopping.pid, within: 10), "quitting, a window closed just before")
-    #expect(Shell.busy == nil)
 }

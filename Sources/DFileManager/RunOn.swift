@@ -111,9 +111,8 @@ extension AppDelegate {
     /// question was the copy's. True: it went into the terminal.
     @discardableResult
     func runFile(_ f: RunPlace, typed: Bool, asked: Bool = false) async -> Bool {
-        let p = active, line = f.run.line(f.name), env = SSHAskpass.env
-        // For production's log, as the user who runs it, over the connection that's there (no login for it); 10 s at most.
-        let sum = f.target.map { t in { await Blocking.run(.userInitiated) { SFTP.isConnected(t.asUser) ? SSHCommand.sha256(t.asUser, f.path, env: env, timeout: 10) : nil } } }
+        let p = active, line = f.run.line(f.name)
+        let sum: (() async -> String?)? = f.target == nil ? nil : { [unowned self] in await sha256(f) }
         let r = await toTerminal(typed ? "cd -- \(ShellContext.quote(f.dir)) && \(line) " : line, run: !typed, on: f.target, folder: f.dir,
                                  path: f.path, owner: NSObject(), askOn: window, say: { p.flash($0) }, file: f.name, prodAsked: asked, fresh: true, sha256: sum)
         switch r {
@@ -128,19 +127,20 @@ extension AppDelegate {
         return false
     }
 
-    /// Report On: `f` run on its machine in its folder without a terminal (`OutputWindow.report`): its output in a window
-    /// of its own, stdin empty. Touch ID for a locked server; production asks every time (↩ = Cancel; `asked`: the copy's
-    /// question was it) and its log gets the line with the exit status and the file's SHA-256, once it's over. A server's
-    /// runs as its user, never root; closing the window or ⎋ stops it there too. True: it started.
+    /// Report On: `f` run on its machine in its folder without a terminal (`OutputWindow.runReport`): its output in a
+    /// window of its own, stdin empty. Touch ID for a locked server; production asks every time (↩ = Cancel, on `askOn`;
+    /// `asked`: the copy's question was it) and its log gets the line with the file's SHA-256 as it starts, and how it
+    /// ended once it's over. A server's runs as its user, never root; closing the window or ⎋ stops it there too. `again`:
+    /// ⌘R's — a copy's copies again. True: it started.
     @discardableResult
-    func reportFile(_ f: RunPlace, asked: Bool = false) async -> Bool {
+    func reportFile(_ f: RunPlace, asked: Bool = false, askOn: NSWindow? = nil, again: (@MainActor (NSWindow?) async -> Bool)? = nil) async -> Bool {
         let p = active, line = f.run.line(f.name), user = f.target?.asUser, what = "“\(f.name.bidiVisible)”"
         if let user {
             let name = SavedServer.name(for: user)
-            switch await gate([user], to: "run \(what) on", on: window, question: {
+            switch await gate([user], to: "run \(what) on", on: askOn ?? window, question: {
                 guard !asked, SavedServer.isProd(user) else { return nil }
                 var c = Confirm("Run \(what) on \(name) for a report?", on: user, action: "Run")
-                c.runs = "On \(name) as its user" + (f.target!.sudo ? " — not root" : "") + ", without a terminal, in \(f.dir); its output in a window."
+                c.runs = "On \(name) as its user" + (f.target?.sudo == true ? " — not root" : "") + ", without a terminal, in \(f.dir); its output in a window."
                 c.command = line
                 c.note = "Goes into the production log with the file's SHA-256 and how it ended."
                 return c
@@ -153,15 +153,21 @@ extension AppDelegate {
             case .pass: break
             }
         }
-        let env = SSHAskpass.env
-        let sum = user != nil && SavedServer.isProd(user!) ? await Blocking.run(.userInitiated) {
-            SFTP.isConnected(user!) ? SSHCommand.sha256(user!, f.path, env: env, timeout: 10) : nil
-        } : nil
-        OutputWindow.report(line, in: f.dir, on: user, title: "Report — \(f.name)", again: { [unowned self] _ in await reportFile(f) },
-                            inTerminal: { [unowned self] in Task { await runFile(f, typed: false) } }) { status in
-            if let user { AuditLog.write(user, "command", paths: [f.path], command: line, exit: status, sha256: sum) }
+        let prod = user.map(SavedServer.isProd) == true, sum = prod ? await sha256(f) : nil
+        if prod, let user { AuditLog.write(user, "command", paths: [f.path], command: line, exit: nil, sha256: sum) }   // a quit mid-run writes no end
+        OutputWindow.runReport(line, in: f.dir, on: user, title: "Report — \(f.name)", again: again ?? { [unowned self] w in await reportFile(f, askOn: w) },
+                               inTerminal: { [unowned self] in Task { await runFile(f, typed: false) } }) { status in
+            if prod, let user { AuditLog.write(user, "command", paths: [f.path], command: line, exit: status) }
         }
         return true
+    }
+
+    /// A server's file's SHA-256 for production's log, hashed there as the user who runs it, over the connection that's
+    /// there (no login for it); 10 s at most. nil: this Mac's, or none came.
+    private func sha256(_ f: RunPlace) async -> String? {
+        guard let t = f.target?.asUser else { return nil }
+        let env = SSHAskpass.env
+        return await Blocking.run(.userInitiated) { SFTP.isConnected(t) ? SSHCommand.sha256(t, f.path, env: env, timeout: 10) : nil }
     }
 
     /// Runs `f` on another machine (`dest` nil: this Mac): Touch ID for a locked one of the two, production's one
@@ -184,7 +190,7 @@ extension AppDelegate {
             c.runs = "Into a folder of its own in ~/.cache/kermo/run on \(to), then " + (typed ? "typed in a new SSH tab there, for your ↩."
                 : how == .report ? "run there as its user, without a terminal: its output in a window." : "run in a new SSH tab there, as its user.")
             c.command = f.run.line(f.name)
-            if !typed { c.note = "Goes into the production log with the file's SHA-256." }
+            if !typed { c.note = "Goes into the production log with the file's SHA-256" + (how == .report ? " and how it ended." : ".") }
             return c
         }) {
         case .locked(let t): return refuse("\(t.host) stays locked")
@@ -221,7 +227,10 @@ extension AppDelegate {
                           : "\(what) isn't a program or a script — nothing run, the copy is gone")
         }
         let there = RunPlace(target: dest, path: copy, run: run, size: f.size)
-        if how == .report ? await !reportFile(there, asked: true) : await !runFile(there, typed: typed, asked: true) { await drop() }
+        let started = how == .report
+            ? await reportFile(there, asked: true, again: { [unowned self] _ in await runCopy(f, on: dest, .report); return true })   // ⌘R: the file as it is now
+            : await runFile(there, typed: typed, asked: true)
+        if !started { await drop() }
     }
 
     /// A copy's own folder on `dest` (nil: this Mac) by `RunFile.folderCommand` — on a server after the login (kept for
@@ -260,8 +269,8 @@ extension AppDelegate {
         return p.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
     }
 
-    /// Run File On… (File menu, ⇧⌘P): the active panel's marked file or the cursor's — where it is, if that's the one
-    /// place it can run, else where it's picked.
+    /// Run File On… / Report File On… (File menu, ⇧⌘P): the active panel's marked file or the cursor's — where it is, if
+    /// that's the one place it can run, else where it's picked.
     func runFileOn(_ how: RunHow = .run) {
         let p = active, marked = p.selectedItems
         let f = marked.count == 1 ? runPlace(marked[0], in: p) : nil
@@ -273,7 +282,7 @@ extension AppDelegate {
         if let f, !machines.isEmpty {
             Picker.show(over: window, placeholder: (how == .report ? "Report on “" : "Run “") + f.name.bidiVisible + "” on…", items: machines.map { m in
                 Picker.Item(title: m.title, subtitle: m.here ? "here" : "a copy goes there · " + ByteCountFormatter.short(f.size),
-                            badges: m.target.map { Chip.of($0, root: false).map(\.image) } ?? [], verb: "Run") { [unowned self] in
+                            badges: m.target.map { Chip.of($0, root: false).map(\.image) } ?? [], verb: how == .report ? "Report" : "Run") { [unowned self] in
                     Task { await runOn(f, m, how) }
                 }
             })
