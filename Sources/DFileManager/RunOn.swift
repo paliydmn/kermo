@@ -1,17 +1,30 @@
 import AppKit
 import DFMCore
 
-// Run On ▸ (task 24): a file run in the embedded terminal on the machine it is on, in its folder, by `RunFile`'s line —
-// through Execute in Terminal's one way in (`toTerminal`: that machine's tab, Touch ID for a locked server, production's
-// question every time, its log). Under ⌥, Run With Arguments On ▸: the line waits in the terminal for arguments.
+// Run On ▸ (task 24): a file run in the embedded terminal, in its folder, by `RunFile`'s line — through Execute in
+// Terminal's one way in (`toTerminal`: that machine's tab, Touch ID for a locked server, production's question every
+// time, its log). On the machine it is on, or on another one from a copy there (`runCopy`). Under ⌥, Run With
+// Arguments On ▸: the line waits in the terminal for arguments.
 
 extension AppDelegate {
     /// A file to run and where it is (`target` nil: this Mac).
     struct RunPlace {
-        let target: SFTPTarget?, path: String, run: RunFile
+        let target: SFTPTarget?, path: String, run: RunFile, size: Int64
         var dir: String { (path as NSString).deletingLastPathComponent }
         var name: String { (path as NSString).lastPathComponent }
     }
+
+    /// A machine Run On ▸ offers (`target` nil: this Mac, else as its user): the file's own one, or one a copy goes to;
+    /// `off`: why the file can't run there.
+    struct RunMachine {
+        let target: SFTPTarget?, title: String, here: Bool, off: String?
+    }
+
+    /// Where copies to run go: a folder each (`RunFile.folderCommand`) under this Mac's caches, and a server's
+    /// `~/.cache/kermo/run` (a shell word). Tests: folders of their own.
+    static var runCopies = (NSSearchPathForDirectoriesInDomains(.cachesDirectory, .userDomainMask, true)[0] as NSString)
+        .appendingPathComponent("com.dmn.dfilemanager/run")
+    static var runCopiesThere = RunFile.serverBase
 
     /// `item` of `p` as a file to run: a plain file of a folder or of search results, not an archive's; nil if it isn't
     /// one to run. This Mac's file is looked at first (`RunFile.head`), a server's isn't: the menu doesn't wait for one.
@@ -20,11 +33,24 @@ extension AppDelegate {
         let target = p.remote?.target, path = ((p.remote?.dir ?? p.itemsDir) as NSString).appendingPathComponent(item.name)
         let name = (path as NSString).lastPathComponent
         guard RunFile.mayRun(name: name, mode: item.mode) else { return nil }   // nothing read for the rest
-        return RunFile.of(name: name, mode: item.mode, head: target == nil && !item.isDataless ? RunFile.head(path) : nil).map { RunPlace(target: target, path: path, run: $0) }
+        return RunFile.of(name: name, mode: item.mode, head: target == nil && !item.isDataless ? RunFile.head(path) : nil)
+            .map { RunPlace(target: target, path: path, run: $0, size: item.size) }
+    }
+
+    /// The file's own machine first, then This Mac and the servers as Connect… lists them; a Linux program can't run
+    /// on This Mac, a Mac one on a server.
+    func runMachines(_ f: RunPlace) -> [RunMachine] {
+        let here = f.target?.asUser
+        let others: [(String, SFTPTarget?)] = (here == nil ? [] : [("This Mac", nil)])
+            + serverChoices().map { ($0.title, $0.target.asUser) }.filter { c in here.map { !ServerLock.same(c.1, $0) } ?? true }
+        return ([(here.map { SavedServer.name(for: $0) } ?? "This Mac", here)] + others).enumerated().map { i, m in
+            RunMachine(target: m.1, title: m.0, here: i == 0,
+                       off: m.1 == nil ? (f.run.program == .linux ? "Linux program" : nil) : (f.run.program == .mac ? "Mac program" : nil))
+        }
     }
 
     /// The context menu's Run On ▸ and its ⌥ twin for the row of `row`: on the one marked file or the cursor's; with
-    /// several marked, there but off. Its machines: the one the file is on. Nothing for a file that doesn't run.
+    /// several marked, there but off. Its machines are listed as it opens. Nothing for a file that doesn't run.
     func runItems(_ row: FileItem, in p: PanelViewController) -> [NSMenuItem] {
         let marked = p.selectedItems
         guard let place = runPlace(marked.count == 1 ? marked[0] : row, in: p) else { return [] }
@@ -35,62 +61,182 @@ extension AppDelegate {
                 it.badge = NSMenuItemBadge(string: "one file at a time")
                 return it
             }
-            it.submenu = NSMenu()
-            if typed { it.submenu!.addItem(.sectionHeader(title: "Waits in the terminal: add arguments, ↩")) }
-            it.submenu!.addItem(machineItem(place, typed: typed))
+            let menu = LiveMenu(title: it.title) { [unowned self] in
+                let items = runMachines(place).map { machineItem($0, place, typed: typed) }
+                return items.count > 1 ? [items[0], .separator()] + items.dropFirst() : items
+            }
+            if typed {
+                let header = NSMenuItem.sectionHeader(title: "Waits in the terminal: add arguments, ↩")
+                menu.addItem(header)
+                menu.fixed = [header]
+            }
+            it.submenu = menu
             return it
         }
     }
 
-    /// The machine `f` is on, as a row of Run On ▸: a server's name with its chips; this Mac off for a Linux program.
-    private func machineItem(_ f: RunPlace, typed: Bool) -> NSMenuItem {
-        let user = f.target?.asUser
-        let it = MenuAction.item(user.map { SavedServer.name(for: $0) } ?? "This Mac") { [unowned self] in Task { await runFile(f, typed: typed) } }
-        if let user, case let chips = Chip.of(user, root: false), let last = chips.last {
+    /// A row of Run On ▸: the machine's name with its chips, and here / what goes there / why not.
+    private func machineItem(_ m: RunMachine, _ f: RunPlace, typed: Bool) -> NSMenuItem {
+        let it = MenuAction.item(m.title) { [unowned self] in Task { await runOn(f, m, typed: typed) } }
+        if let t = m.target, case let chips = Chip.of(t, root: false), let last = chips.last {
             let title = NSMutableAttributedString()
             chips.dropLast().forEach { title.append($0.menuTitle("")) }
-            title.append(last.menuTitle(it.title))
+            title.append(last.menuTitle(m.title))
             it.attributedTitle = title
         }
-        if user == nil, f.run.program == .linux {
+        if let off = m.off {
             it.action = nil
-            it.badge = NSMenuItemBadge(string: "Linux program")
-            it.toolTip = "A Linux program: run it on a server"
+            it.toolTip = m.target == nil ? "A Linux program: run it on a server" : "A program for macOS: run it on This Mac"
+            it.badge = NSMenuItemBadge(string: off)
         } else {
-            it.badge = NSMenuItemBadge(string: "here")
+            it.badge = NSMenuItemBadge(string: m.here ? "here" : "copies " + ByteCountFormatter.short(f.size))
         }
         return it
     }
 
+    func runOn(_ f: RunPlace, _ m: RunMachine, typed: Bool) async {
+        if m.here { await runFile(f, typed: typed) } else { await runCopy(f, on: m.target, typed: typed) }
+    }
+
     /// Runs `f` on its machine in its folder: Execute in Terminal's way (`toTerminal`), each time a fresh owner — no
-    /// tab is a file's own, so a tab of this Mac's at its prompt is taken to the folder first. `typed`: the line waits
-    /// in the terminal, no ↩ — with a `cd` to the folder in front, as whichever tab takes it may be elsewhere.
-    func runFile(_ f: RunPlace, typed: Bool) async {
+    /// tab is a file's own, so a tab of this Mac's at its prompt is taken to the folder first; a server's goes into a
+    /// new SSH tab, ⌥'s too (one at its prompt may be root by now). `typed`: the line waits in the terminal, no ↩ —
+    /// with a `cd` to the folder in front, as a shell of this Mac's that takes it may be elsewhere. `asked`: production's
+    /// question was the copy's. True: it went into the terminal.
+    @discardableResult
+    func runFile(_ f: RunPlace, typed: Bool, asked: Bool = false) async -> Bool {
         let p = active, line = f.run.line(f.name), env = SSHAskpass.env
         // For production's log, as the user who runs it, over the connection that's there (no login for it); 10 s at most.
         let sum = f.target.map { t in { await Blocking.run(.userInitiated) { SFTP.isConnected(t.asUser) ? SSHCommand.sha256(t.asUser, f.path, env: env, timeout: 10) : nil } } }
         let r = await toTerminal(typed ? "cd -- \(ShellContext.quote(f.dir)) && \(line) " : line, run: !typed, on: f.target, folder: f.dir,
-                                 path: f.path, owner: NSObject(), askOn: window, say: { p.flash($0) }, file: f.name, sha256: sum)
+                                 path: f.path, owner: NSObject(), askOn: window, say: { p.flash($0) }, file: f.name, prodAsked: asked, fresh: true, sha256: sum)
         switch r {
-        case .sent(let words): p.flash(words)
+        case .sent(let words):
+            p.flash(words)
+            return true
         case .notSent(let why):
             NSSound.beep()
             p.flash(why, error: true)
         case .cancelled: break
         }
+        return false
     }
 
-    /// Run File On… (⇧⌘P): the active panel's marked file or the cursor's, on the machine it is on.
+    /// Runs `f` on another machine (`dest` nil: this Mac): Touch ID for a locked one of the two, production's one
+    /// question for the copy and the run, then the copy — through the transfer queue (Activity), into a folder of its
+    /// own there (`runFolder`), owner-only (`chmod 700` on the copy; the file itself is never touched) — and the run
+    /// from it, by the line the question showed. A copy that didn't finish, a program that can't run there, a run that
+    /// didn't start: nothing runs and the copy's folder goes.
+    func runCopy(_ f: RunPlace, on dest: SFTPTarget?, typed: Bool) async {
+        let p = active, to = dest.map { SavedServer.name(for: $0) } ?? "This Mac", what = "“\(f.name.bidiVisible)”"
+        let refuse = { (why: String) in
+            NSSound.beep()
+            p.flash(why, error: true)
+        }
+        // What the terminal would refuse, refused before anything is asked or copied (a control character in the name).
+        if case .failure(let r) = TerminalText.checked(f.run.line(f.name)) { return refuse(r.words) }
+        switch await gate([f.target, dest].compactMap { $0 }, to: "run \(what) from a copy, with", on: window, question: {
+            guard let dest, SavedServer.isProd(dest) else { return nil }
+            var c = Confirm(typed ? "Copy \(what) to \(to)?" : "Copy \(what) to \(to) and run it there?", on: dest, action: typed ? "Copy" : "Copy and Run")
+            c.runs = "Into a folder of its own in ~/.cache/kermo/run on \(to), then " + (typed ? "typed in a new SSH tab there, for your ↩." : "run in a new SSH tab there, as its user.")
+            c.command = f.run.line(f.name)
+            if !typed { c.note = "Goes into the production log with the file's SHA-256." }
+            return c
+        }) {
+        case .locked(let t): return refuse("\(t.host) stays locked")
+        case .cancelled: return
+        case .pass: break
+        }
+
+        p.flash("Copying \(what) to \(to)…")
+        let env = SSHAskpass.env.merging(dest == nil ? [:] : ["DFM_ASKPASS_WHY": "For Run \(what) on \(to)"]) { $1 }
+        guard let dir = await runFolder(on: dest, env: env, refuse: refuse) else { return }
+        let drop = { await Blocking.run(.utility) {
+            if let dest { _ = SSHCommand.output(dest, "rm -rf -- " + ShellContext.quote(dir), env: env) } else { try? FileManager.default.removeItem(atPath: dir) }
+        } }
+
+        let job = FileJob(.copy, sources: [f.path], from: f.target.map { .sftp($0) } ?? .local, to: dest.map { .sftp($0) } ?? .local, destDir: dir, sshEnv: env)
+        let copied = await withCheckedContinuation { c in
+            ops.enqueue(job, title: "Copy \(what) → \(to), to run") { c.resume(returning: $0.progress.state == .done && $0.progress.failed.isEmpty) }
+        }
+        guard copied else {
+            await drop()
+            return refuse("The copy to \(to) didn't finish — nothing run")
+        }
+        // Owner-only and runnable, the copy alone (absolute: no `--`, which BSD's chmod takes as a name). On a server it
+        // runs by the line the question showed; on this Mac by what came (a server's file wasn't read before).
+        let copy = (dir as NSString).appendingPathComponent(f.name)
+        let made: RunFile?? = await Blocking.run(.userInitiated) {
+            if let dest { return SSHCommand.output(dest, "chmod 700 " + ShellContext.quote(copy), env: env) == nil ? nil : f.run }
+            return chmod(copy, 0o700) == 0 ? RunFile.of(name: f.name, mode: 0o700, head: RunFile.head(copy)) : nil
+        }
+        guard let made, let run = made, run.program != .linux || dest != nil else {
+            await drop()
+            return refuse(made == nil ? "The copy on \(to) couldn't be made runnable — nothing run, the copy is gone"
+                          : made??.program == .linux ? "\(what) is a Linux program: run it on a server — the copy is gone"
+                          : "\(what) isn't a program or a script — nothing run, the copy is gone")
+        }
+        if await !runFile(RunPlace(target: dest, path: copy, run: run, size: f.size), typed: typed, asked: true) { await drop() }
+    }
+
+    /// A copy's own folder on `dest` (nil: this Mac) by `RunFile.folderCommand` — on a server after the login (kept for
+    /// the run's tab and hash; the gate unlocked it, `dest` is the saved server's own target, its key). 30 s at most.
+    private func runFolder(on dest: SFTPTarget?, env: [String: String], refuse: (String) -> Void) async -> String? {
+        let to = dest.map { SavedServer.name(for: $0) } ?? "This Mac"
+        if let dest {
+            if case .failure(let e) = await Blocking.run(.userInitiated, { Result { try SFTP.startMaster(dest, env: env) } }) {
+                refuse("Not connected to \(to): \(e.localizedDescription) — nothing run")
+                return nil
+            }
+            noteLook(dest)
+        }
+        let (command, name) = RunFile.folderCommand(base: dest == nil ? ShellContext.quote(Self.runCopies) : Self.runCopiesThere)
+        let said = await Blocking.run(.userInitiated) {
+            dest.map { SSHCommand.output($0, command, env: env, timeout: 30).map { String(decoding: $0, as: UTF8.self) } } ?? Self.sh(command)
+        }
+        guard let dir = said.flatMap({ RunFile.folder(from: $0, name: name) }) else {
+            refuse("No folder for the copy on \(to) — nothing run")
+            return nil
+        }
+        return dir
+    }
+
+    /// `script` run by this Mac's `sh`: its output, nil if it failed.
+    nonisolated static func sh(_ script: String) -> String? {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", script]
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return p.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+    }
+
+    /// Run File On… (File menu, ⇧⌘P): the active panel's marked file or the cursor's — where it is, if that's the one
+    /// place it can run, else where it's picked.
     func runFileOn() {
         let p = active, marked = p.selectedItems
         let f = marked.count == 1 ? runPlace(marked[0], in: p) : nil
-        if let f, f.target != nil || f.run.program != .linux {
-            Task { await runFile(f, typed: false) }
+        let machines = f.map { runMachines($0).filter { $0.off == nil } } ?? []
+        if let f, machines.count == 1, machines[0].here {   // a copy elsewhere: only where it's picked
+            Task { await runOn(f, machines[0], typed: false) }
+            return
+        }
+        if let f, !machines.isEmpty {
+            Picker.show(over: window, placeholder: "Run “\(f.name.bidiVisible)” on…", items: machines.map { m in
+                Picker.Item(title: m.title, subtitle: m.here ? "here" : "a copy goes there · " + ByteCountFormatter.short(f.size),
+                            badges: m.target.map { Chip.of($0, root: false).map(\.image) } ?? [], verb: "Run") { [unowned self] in
+                    Task { await runOn(f, m, typed: false) }
+                }
+            })
             return
         }
         let name = "“" + (f?.name ?? marked.first.map { ($0.name as NSString).lastPathComponent } ?? "").bidiVisible + "”"
         NSSound.beep()
-        p.flash(f != nil ? name + " is a Linux program: run it on a server"
+        p.flash(f != nil ? name + " is a Linux program, and there's no server to run it on"
                 : marked.count > 1 ? "One file at a time — nothing run"
                 : marked.isEmpty ? "No file to run"
                 : p.archive != nil ? "Nothing runs inside an archive"

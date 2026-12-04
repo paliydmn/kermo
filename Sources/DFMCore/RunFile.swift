@@ -74,3 +74,29 @@ extension RunFile {
         return n < 0 ? nil : Data(buf[0..<n])
     }
 }
+
+// A file run on another machine runs from a copy there, in a folder of its own under `base`.
+extension RunFile {
+    /// Where a server keeps them: its login's cache, not /tmp (often `noexec`).
+    public static let serverBase = "\"$HOME\"/.cache/kermo/run"
+
+    /// The command that makes a copy's folder under `base` (a shell word, quoted) and its name: owner-only, after the
+    /// folders of Kermo's own name there from more than a day ago are gone — nothing else; it prints the new folder's
+    /// path. Through `sh -c`, whatever the login shell is (csh, fish).
+    public static func folderCommand(base: String) -> (command: String, name: String) {
+        let id = String(format: "k-%016llx", UInt64.random(in: 0...UInt64.max))
+        let script = "umask 077; mkdir -p -- \(base) || exit 1; cd -- \(base) || exit 1; chmod 700 . || exit 1; "
+            + "find . -mindepth 1 -maxdepth 1 -type d -name '\(namePattern)' -mtime +0 -exec rm -rf -- {} + 2>/dev/null; mkdir \(id) && cd \(id) && pwd -P"
+        return ("sh -c " + ShellContext.quote(script), id)
+    }
+    static let namePattern = "k-" + String(repeating: "?", count: 16)
+
+    /// `folderCommand`'s answer, taken only as one: its last line (a login may print a banner first), an absolute
+    /// path without a control character, ending in the folder it made, `name`. nil: anything else.
+    public static func folder(from output: String, name: String) -> String? {
+        let line = output.split(separator: "\n", omittingEmptySubsequences: false).dropLast(output.hasSuffix("\n") ? 1 : 0).last.map(String.init) ?? ""
+        guard line.hasPrefix("/"), line.hasSuffix("/" + name), !line.unicodeScalars.contains(where: { $0.value < 0x20 || (0x7f...0x9f).contains($0.value) })
+        else { return nil }
+        return line
+    }
+}
