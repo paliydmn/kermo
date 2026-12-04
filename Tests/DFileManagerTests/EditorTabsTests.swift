@@ -97,6 +97,52 @@ extension EditorWindowTests {
         #expect(c.textView.undoManager?.canUndo == false && b.textView.undoManager?.canUndo == true, "a reload empties its own Undo only")
     }
 
+    /// Past the strip's width the tabs scroll: a new tab at the end comes into view, a mouse wheel's notch scrolls the
+    /// row sideways, a strip made anew for a mark leaves it where the wheel put it; a tab chosen again, moved or reopened
+    /// mid-strip is in view.
+    @Test func aNewTabScrollsIntoViewAndTheWheelScrollsTheRow() async throws {
+        _ = NSApplication.shared
+        let dir = try tempDir()
+        defer { crash(); try? FileManager.default.removeItem(atPath: dir) }
+        _ = launch(dir + "/drafts")
+        let docs = (0..<24).map { _ in Editor.untitled() }
+        defer { docs.forEach { $0.close() } }
+        let h = EditorHost.tabs, p = h.pane!, clip = try #require(p.row.scroll?.contentView)
+        func seen(_ e: Editor) -> Bool {
+            let i = p.docs.firstIndex { $0 === e }!, tab = p.strip.arrangedSubviews[i]
+            return clip.documentVisibleRect.contains(clip.convert(tab.bounds, from: tab).insetBy(dx: 1, dy: 1))
+        }
+        #expect(p.strip.frame.width > clip.bounds.width * 2 && h.active === docs.last && seen(docs.last!), "the new tab, at the end, in view")
+        h.select(docs[0])
+        #expect(seen(docs[0]) && clip.bounds.minX < 10, "\(clip.bounds.minX)")
+        let wheel = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0).flatMap(NSEvent.init(cgEvent:)))
+        p.row.scrollWheel(with: wheel)
+        let x = clip.bounds.minX
+        #expect(x > 0, "down: to the right")
+        type(docs[0], "a")   // its mark: the strip made anew
+        h.update(docs[0])
+        #expect(clip.bounds.minX == x, "the wheel's place kept")
+        h.select(docs[0])
+        #expect(seen(docs[0]), "chosen again: back in view")
+        h.select(docs[docs.count / 2])
+        p.row.scrollWheel(with: wheel)
+        h.moveTab(by: 1)
+        #expect(seen(p.active!), "Move Tab: it stays in view")
+        try put("one\n", dir + "/f.conf")
+        let f = URL(fileURLWithPath: dir + "/f.conf")
+        Editor.open(f)
+        await until("f") { editorDoc(f) != nil }
+        let ef = try #require(editorDoc(f))
+        h.moveTab(from: p.docs.count - 1, to: p.docs.count / 2 + 3)
+        #expect(ef.closeAsking())
+        await until("f closed") { editorDoc(f) == nil }
+        h.select(docs[0])
+        h.reopenClosed()
+        let rf = try #require(editorDoc(f))
+        defer { rf.close() }
+        #expect(h.active === rf && seen(rf), "reopened mid-strip: in view")
+    }
+
     /// Two tabs of one name say where each is; F4 on an open file chooses its tab (no second one); Move Tab and Next Tab
     /// go round; the tool editor is a window of its own, as before.
     @Test func tabsTellSameNamesApartAndKeepTheirOrder() async throws {

@@ -81,7 +81,7 @@ These work in the editor window and in the [tools' editor](tools.md#your-own-too
 
 ### Tabs
 
-Every document is a tab of one editor window, under its toolbar; past about 118 pt each, the tabs scroll. **＋** (and ⌘T there, ⌘N anywhere) opens a new Untitled; **⌄** (**View ▸ Tabs ▸ All Tabs…**) lists them all, filtered by name or place as you type. ⌃Tab or ⇧⌘] and ⌃⇧Tab or ⇧⌘[ go to the next and the previous tab; **Move Tab Left** and **Move Tab Right** (View ▸ Tabs and search, no keys) reorder them. The title, PROD / ROOT / LOCKED and the toolbar are the shown tab's; each tab has its own Undo, find bar, caret and scroll. The close button's dot means some tab has changes.
+Every document is a tab of one editor window, under its toolbar; past about 118 pt each, the tabs scroll — with a trackpad or a mouse wheel, or by dragging a tab past the row's edge — and the tab you open or choose comes into view. **＋** (and ⌘T there, ⌘N anywhere) opens a new Untitled; **⌄** (**View ▸ Tabs ▸ All Tabs…**) lists them all, filtered by name or place as you type. ⌃Tab or ⇧⌘] and ⌃⇧Tab or ⇧⌘[ go to the next and the previous tab; **Move Tab Left** and **Move Tab Right** (View ▸ Tabs and search, no keys) reorder them. The title, PROD / ROOT / LOCKED and the toolbar are the shown tab's; each tab has its own Undo, find bar, caret and scroll. The close button's dot means some tab has changes.
 
 A mark before each name says where its text is:
 
