@@ -22,6 +22,8 @@ final class EditorHost: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     @MainActor final class Pane {
         var docs: [Editor] = []
         var active: Editor?
+        /// The tab last scrolled into view: a strip made anew for a mark or a name doesn't take the wheel's place away.
+        weak var revealed: Editor?
         let strip = NSStackView(), body = NSView(), box = NSView(), off = NSTextField(labelWithString: "")
         let row = TabRow()
     }
@@ -333,7 +335,8 @@ final class EditorHost: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     /// `e`'s tab chosen in `p` (else where it is), and that pane active.
     func select(_ e: Editor, in p: Pane? = nil) {
         guard let p = p ?? place(of: e) else { return }
-        guard p !== pane || e !== p.active || e.view(in: p).frame.superview == nil else { return }
+        p.revealed = nil   // chosen — again too (All Tabs…, F4), or the other pane's: in view, if wheeled away
+        guard p !== pane || e !== p.active || e.view(in: p).frame.superview == nil else { return revealActive(in: p) }
         show(e, in: p)
         activate(p)
     }
@@ -347,7 +350,6 @@ final class EditorHost: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         v.frame.frame = p.body.bounds
         v.frame.autoresizingMask = [.width, .height]
         p.body.addSubview(v.frame)   // its view controller joins the responder chain: ⌘S, Find… reach the document
-        if let i = p.docs.firstIndex(where: { $0 === e }), p.strip.arrangedSubviews.indices.contains(i) { p.strip.arrangedSubviews[i].scrollToVisible(p.strip.arrangedSubviews[i].bounds) }
         if leaving != nil, leaving !== e { checkpoint() }   // what was typed there, kept as it's left
     }
 
@@ -389,6 +391,7 @@ final class EditorHost: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     /// Move Tab Left / Right, in the active pane.
     func moveTab(by step: Int) {
         guard let a = active, let i = pane.docs.firstIndex(where: { $0 === a }) else { return }
+        pane.revealed = nil   // it stays in view as it walks (a drag scrolls by its own)
         moveTab(from: i, to: i + step)
     }
 
@@ -536,7 +539,7 @@ final class EditorHost: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         row.frame = r
         row.autoresizingMask = [.width, .minYMargin]
         let buttons: CGFloat = 54
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: r.width - buttons, height: r.height))
+        let scroll = TabScroll(frame: NSRect(x: 0, y: 0, width: r.width - buttons, height: r.height))
         scroll.autoresizingMask = [.width]
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false   // past ~118 pt a tab: they scroll, not squeeze (All Tabs… lists them)
@@ -675,7 +678,17 @@ final class EditorHost: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
                 b.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
                 p.strip.addArrangedSubview(b)
             }
+            revealActive(in: p)
         }
+    }
+
+    /// A tab newly shown in `p` scrolled into its strip's view, once the strip is made anew and laid out: a new tab too.
+    private func revealActive(in p: Pane) {
+        guard p.active !== p.revealed, let i = p.docs.firstIndex(where: { $0 === p.active }), p.strip.arrangedSubviews.indices.contains(i) else { return }
+        p.strip.layoutSubtreeIfNeeded()
+        let tab = p.strip.arrangedSubviews[i]
+        tab.scrollToVisible(tab.bounds)
+        p.revealed = p.active
     }
 
     /// Its name; one another document has too, with its server or folder after it ("nginx.conf — web-01").
@@ -1085,6 +1098,28 @@ final class TabRow: NSView {
     override func scrollWheel(with e: NSEvent) { scroll?.scrollWheel(with: e) }
 }
 
+/// The scroll view of a row of tabs: a mouse wheel's up and down scroll it left and right (a trackpad's swipes as ever).
+final class TabScroll: NSScrollView {
+    override func scrollWheel(with e: NSEvent) {
+        guard !e.hasPreciseScrollingDeltas, abs(e.scrollingDeltaY) > abs(e.scrollingDeltaX), let doc = documentView else { return super.scrollWheel(with: e) }
+        let clip = contentView, step = e.scrollingDeltaY * 16   // a notch: lines, not points
+        let x = min(max(0, doc.frame.width - clip.bounds.width), max(0, clip.bounds.minX - step))
+        clip.scroll(to: NSPoint(x: x, y: clip.bounds.minY))
+        reflectScrolledClipView(clip)
+    }
+
+    /// A tab dragged near the row's edge (`point` in the window) scrolls it that way — inside the edge: a full-screen
+    /// window's left edge is the screen's, a right pane's the other pane.
+    func edgeScroll(_ point: NSPoint) {
+        guard let doc = documentView else { return }
+        let clip = contentView, x = clip.convert(point, from: nil).x
+        let step: CGFloat = x < clip.bounds.minX + 24 ? -14 : x > clip.bounds.maxX - 24 ? 14 : 0
+        guard step != 0 else { return }
+        clip.scroll(to: NSPoint(x: min(max(0, doc.frame.width - clip.bounds.width), max(0, clip.bounds.minX + step)), y: clip.bounds.minY))
+        reflectScrolledClipView(clip)
+    }
+}
+
 /// A tab of the editor window: chosen on the press (a parked one opens), dragged along its strip — or onto the other
 /// pane, which it moves to (with ⌥ a clone goes) — renamed by a double-click; the middle button closes it.
 final class EditorTab: NSButton {
@@ -1101,12 +1136,17 @@ final class EditorTab: NSButton {
         var at = tag, dragged = false, last = e
         let doc = pane.docs[tag]
         host.tabPressed(tag, in: pane)   // the strip is made anew: this button leaves it
-        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            last = next
-            guard next.type == .leftMouseDragged else { break }
-            let p = next.locationInWindow
+        NSEvent.startPeriodicEvents(afterDelay: 0.15, withPeriod: 0.05)   // held still at the edge, the row goes on scrolling
+        defer { NSEvent.stopPeriodicEvents() }
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .periodic]) {
+            guard next.type != .leftMouseUp else { last = next; break }
+            let p = next.type == .periodic ? window.mouseLocationOutsideOfEventStream : next.locationInWindow
+            if next.type == .leftMouseDragged { last = next }
             dragged = dragged || abs(p.x - e.locationInWindow.x) > 4 || abs(p.y - e.locationInWindow.y) > 4
-            if dragged, host.pane(at: p, besides: pane) == nil { at = host.drag(at, in: pane, to: p) }   // over the other pane: it goes there on the release
+            if dragged, host.pane(at: p, besides: pane) == nil {   // over the other pane: it goes there on the release
+                (pane.strip.enclosingScrollView as? TabScroll)?.edgeScroll(p)   // near the strip's edge: the hidden tabs come into view
+                at = host.drag(at, in: pane, to: p)
+            }
         }
         if dragged {
             let point = last.locationInWindow
