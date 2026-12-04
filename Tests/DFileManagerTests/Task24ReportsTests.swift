@@ -71,6 +71,9 @@ extension ServerLockTests {
         let shown = try #require(NSApp.windows.first { $0.title == "Report — slow" && $0.isVisible })
         let tv = try #require(shown.docFrame?.scroll.documentView as? NSTextView)
         #expect(tv.string == "started\n" && !tv.isEditable && shown.docFrame?.text.hasPrefix("stopped · took") == true)
+        #expect(shown.docFrame?.actions.isEmpty == true, "no ✨ for a stopped one")
+        a.reports.show(r.id)
+        #expect(NSApp.windows.filter { $0.title == "Report — slow" && $0.isVisible }.count == 1, "shown again, not twice")
         shown.close()
 
         // Production: stopped while ssh still knocks (TEST-NET: nothing answers) — the log says "stopped".
@@ -114,9 +117,10 @@ extension ServerLockTests {
         }
         // One window's output, 300 KB and a red line, kept by each of 52 reports.
         var ran: (OutputWindow, Int32)?
-        let w = OutputWindow.runReport("head -c 300000 /dev/zero | tr '\\0' a; echo; sleep 0.3; echo bad >&2; exit 2", in: dir, on: nil, title: "Report — big",
-                                       again: { _ in false }, inTerminal: {}) { w, s in ran = (w, s) }
+        OutputWindow.runReport("head -c 300000 /dev/zero | tr '\\0' a; echo; sleep 0.3; echo bad >&2; exit 2", in: dir, on: nil, title: "Report — big",
+                               again: { _ in false }, inTerminal: {}) { w, s in ran = (w, s) }
         await until("over") { ran != nil }
+        let w = try #require(ran?.0)
         let run = RunFile(program: nil, interpreter: nil)
         func report(_ name: String, ago: Double = 0) -> Report {
             Report(file: nil, path: dir + "/" + name, run: run, size: 0, on: nil, place: "This Mac", copied: false, started: Date().addingTimeInterval(-ago))

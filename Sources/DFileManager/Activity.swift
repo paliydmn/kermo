@@ -662,8 +662,8 @@ final class ClosureButton: NSButton {
         } else {
             let remove = Activity.icon(.close, "Remove from the list, its output too") { reports.remove(id) }
             remove.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
-            buttons = [Activity.button("Show Report") { [unowned self] in popover.close(); reports.show(id) },
-                       Activity.button("Run Again") { [unowned self] in popover.close(); Task { await reports.again(r, askOn: nil) } }, remove]
+            buttons = (r.exit == nil && r.stopped == nil ? [] : [Activity.button("Show Report") { [unowned self] in popover.close(); reports.show(id) }])   // at quit: none kept
+                + [Activity.button("Run Again") { [unowned self] in popover.close(); Task { await reports.again(r, askOn: nil) } }, remove]
         }
         let badge = Activity.tile(r.running ? .terminal : r.ok ? .check : .warnFill, r.running ? Palette.accent : r.ok ? Palette.ok : Palette.fail,
                                   r.running ? "running" : r.ok ? "done" : "failed")

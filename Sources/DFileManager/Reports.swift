@@ -44,12 +44,14 @@ struct Report: Codable, Equatable {
 
     init(_ app: AppDelegate, dir: String = Config.path("reports")) {
         (self.app, self.dir) = (app, dir)
-        all = Config.noting(Config.loadEach(Self.file, as: Report.self, in: dir))
+        let loaded = Config.loadEach(Self.file, as: Report.self, in: dir)
+        all = Config.noting(loaded)
         if all.contains(where: \.running) {   // Kermo quit (or crashed) while they ran
             for i in all.indices where all[i].running { all[i].ended = all[i].started }
             save()
         }
         let ids = Set(all.map { $0.id.uuidString + ".txt" })
+        guard loaded.problem == nil else { return }   // an entry it couldn't read may be some output's
         Config.writes.async {   // an output whose entry is gone (a crash between the two writes) isn't kept either
             for f in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where f.hasSuffix(".txt") && !ids.contains(f) {
                 unlink((dir as NSString).appendingPathComponent(f))
@@ -74,8 +76,9 @@ struct Report: Codable, Equatable {
         forget(all.filter { !$0.running }.dropFirst(max(0, Self.limit - running.count)).map(\.id))
         save()
         if timer == nil {
-            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
-            RunLoop.main.add(timer!, forMode: .common)
+            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+            RunLoop.main.add(t, forMode: .common)   // on through a menu
+            timer = t
         }
         ops?.changed()
     }
@@ -94,7 +97,7 @@ struct Report: Codable, Equatable {
         (r.ended, r.stopped, r.cut) = (Date(), w.stopped ? true : nil, cut ? true : nil)
         r.exit = w.stopped ? nil : status
         (r.last, r.lastError) = (last?.text, last?.error == true ? true : nil)
-        r.seen = r.ok || (front && w.window?.isVisible == true)
+        r.seen = r.ok || ops?.activityShown == true || (front && !w.hidden && w.window?.isVisible == true)
         all[i] = r
         save()
         let path = output(id), dir = dir
@@ -104,17 +107,9 @@ struct Report: Codable, Equatable {
             FileManager.default.createFile(atPath: path, contents: text, attributes: [.posixPermissions: 0o600])   // new: its id is
         }
         let took = r.ended!.timeIntervalSince(r.started)
-        Task {
-            switch ToolJobs.notice(took: took, front: front, allowed: await ToolJobs.notices.allowed()) {
-            case .notification:
-                ToolJobs.notices.post("report-" + id.uuidString, "Report on \(r.place): \(r.name)", (r.ok ? "✓ " : "✕ ") + r.summary, ["report": id.uuidString])
-            case .badge:
-                guard let k = all.firstIndex(where: { $0.id == id }) else { return }
-                all[k].seen = false
-                save()
-                ops?.changed()
-            case .none: break
-            }
+        Task {   // notifications off: a failure is marked anyway, a success isn't (the ◆ says "errors")
+            guard ToolJobs.notice(took: took, front: front, allowed: await ToolJobs.notices.allowed()) == .notification else { return }
+            ToolJobs.notices.post("report-" + id.uuidString, "Report on \(r.place): \(r.name)", (r.ok ? "✓ " : "✕ ") + r.summary, ["report": id.uuidString])
         }
         ops?.changed()
     }
@@ -144,7 +139,9 @@ struct Report: Codable, Equatable {
         guard let r = report(id) else { return }
         Config.flush()   // just ended: its output may be on its way
         guard let text = FileManager.default.contents(atPath: output(id)) else { return app.active.flash("The output of “\(r.name.bidiVisible)” isn't kept any more", error: true) }
-        let w = OutputWindow.show("", errors: "", title: "Report — \(r.name)", status: r.exit ?? -1, ok: r.ok, target: r.on, command: r.run.line(r.name))
+        let w = OutputWindow.show("", errors: "", title: "Report — \(r.name)", status: r.exit ?? -1, ok: r.ok, target: r.on,
+                                  command: r.exit == nil ? nil : r.run.line(r.name))   // ✨ not for a stopped one
+        w.reportID = id   // shown again, not twice
         w.window?.subtitle = r.place
         w.add(text)
         w.said(r.summary + (r.cut == true ? " · only the last 256 KB kept" : ""))
@@ -156,7 +153,7 @@ struct Report: Codable, Equatable {
         Task {
             var c = Confirm("Stop “\(r.name.bidiVisible)” on \(r.place)?", on: r.on, action: "Stop")
             c.note = "What it started stops too; what it did so far stays."
-            guard await app.confirm(c, on: nil) == 0, let w = OutputWindow.report(id), !w.stopped else { return }
+            guard await app.confirm(c, on: nil) == 0, report(id)?.running == true, let w = OutputWindow.report(id), !w.stopped else { return }
             w.cancelOperation(nil)
         }
     }

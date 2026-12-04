@@ -299,10 +299,9 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
     /// closes, ⌘R `again`. In Activity — or closing the window — hides it and it runs on (Activity's card, `id`); only
     /// Stop stops it. `ended`: once over, the window still there to read (`reportOutput`, `lastLine`, `stopped`); one
     /// over while hidden closes then.
-    @discardableResult
     static func runReport(_ command: String, in dir: String, on server: SFTPTarget?, title: String, id: UUID = UUID(),
                           again: @escaping @MainActor (NSWindow?) async -> Bool, inTerminal: @escaping @MainActor () -> Void,
-                          ended: @escaping @MainActor (OutputWindow, Int32) -> Void) -> OutputWindow {
+                          ended: @escaping @MainActor (OutputWindow, Int32) -> Void) {
         weak var me: OutputWindow?
         let w = OutputWindow(command, dir, server, false, server != nil, nil) { status in me.map { ended($0, status) } }
         me = w
@@ -314,13 +313,19 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
         open.append(w)
         w.showWindow(nil)
         w.window?.listInWindowsMenu()
-        return w
     }
     /// How long a report waits before asking. Tests: less.
     static var reportWait: TimeInterval = 60
 
     private var reports = false, waitTill = Date(), inTerminal: (@MainActor () -> Void)?
-    private(set) var reportID: UUID?
+    /// A report's window: running (maybe hidden), over and still open, or its kept output (`Reports.show`).
+    var reportID: UUID?
+    /// In Activity — not minimized, nor Kermo hidden: its end closes it, unseen.
+    private(set) var hidden = false
+    override func showWindow(_ sender: Any?) {
+        hidden = false
+        super.showWindow(sender)
+    }
     /// A report's window — running (maybe hidden) or still open.
     static func report(_ id: UUID) -> OutputWindow? { open.first { $0.reportID == id } }
     /// Stopped by the user (⎋, Stop, closed after a Stop): not an exit of its own.
@@ -332,6 +337,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard reports, alive, !stopAsked else { return true }
         sender.orderOut(nil)
+        hidden = true
         Self.app()?.ops?.changed()
         Self.app()?.tools.jobs.askToNotify()   // its end may come while Kermo isn't in front
         return false
@@ -503,9 +509,13 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
                     self.window?.docFrame?.actions = [("✨ Explain", { @MainActor [weak self] in self?.explain(command, on: server) })]
                 }
             }
-            if self.reports { self.gone = true; self.uncover() }
+            if self.reports {
+                if self.stopAsked { self.forceKill() }   // a child that ignored the SIGTERM: `gone` would spare it
+                self.gone = true
+                self.uncover()
+            }
             onExit(self.status)
-            if self.reports, self.window?.isVisible != true { self.window?.close() }   // hidden: Activity has it now
+            if self.reports, self.hidden { self.window?.close() }   // Activity has it now
             self.awaitsReport = false
             Self.stopping.removeAll { $0 === self }   // kept till here when it outlived its SIGKILL's 2 s (`windowWillClose`)
         }
@@ -755,7 +765,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
         let nl = ns.rangeOfCharacter(from: .newlines, options: .backwards, range: NSRange(location: 0, length: end))
         let start = nl.location == NSNotFound ? 0 : NSMaxRange(nl)
         let red = s.attribute(.foregroundColor, at: start, effectiveRange: nil) as? NSColor == Palette.fail
-        return (ns.substring(with: NSRange(location: start, length: min(end - start, 300))), red)
+        return (ns.substring(with: ns.rangeOfComposedCharacterSequences(for: NSRange(location: start, length: min(end - start, 300)))), red)
     }
 
     /// What the window keeps (UTF-16 units): the oldest lines go — a `tail -f` left for a day would grow without end.
@@ -883,10 +893,12 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         Self.open.removeAll { $0 === self }
         clock?.timer.invalidate()
-        guard stop() else { return }
+        // A command's window stays till its report has run, though — over but not yet reported too: `onExit` may have
+        // cleaning up to do, a report's history its end.
+        let running = stop()
+        if running || awaitsReport { Self.stopping.append(self) }
+        guard running else { return }
         stopAsked = true
-        Self.stopping.append(self)
-        // A command's window stays till its report has run, though: `onExit` may have cleaning up to do.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in MainActor.assumeIsolated { forceKill(); if !awaitsReport { Self.stopping.removeAll { $0 === self } } } }
     }
 
