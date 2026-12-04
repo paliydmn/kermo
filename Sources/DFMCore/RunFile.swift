@@ -74,3 +74,28 @@ extension RunFile {
         return n < 0 ? nil : Data(buf[0..<n])
     }
 }
+
+// A file run on another machine runs from a copy there, in a folder of its own under `base`.
+extension RunFile {
+    /// Where a server keeps them: its login's cache, not /tmp (often `noexec`).
+    public static let serverBase = "\"$HOME\"/.cache/kermo/run"
+
+    /// The `sh` command that makes a copy's folder under `base` (a shell word, quoted): owner-only, after the folders
+    /// of Kermo's own name there from more than a day ago are gone — nothing else; it prints the new folder's path.
+    public static func folderCommand(base: String) -> String {
+        let id = String(format: "k-%016llx", UInt64.random(in: 0...UInt64.max))
+        return "umask 077; mkdir -p -- \(base) || exit 1; cd -- \(base) || exit 1; chmod 700 .; "   // no braces: the login shell parses it
+            + "find . -mindepth 1 -maxdepth 1 -type d -name '\(namePattern)' -mtime +0 -exec rm -rf -- {} + 2>/dev/null; mkdir \(id) && cd \(id) && pwd -P"
+    }
+    static let namePattern = "k-" + String(repeating: "?", count: 16)
+
+    /// `folderCommand`'s answer, taken only as one: one line, an absolute path without a control character, ending
+    /// in a folder of Kermo's name. nil: anything else.
+    public static func folder(from output: String) -> String? {
+        let line = output.hasSuffix("\n") ? String(output.dropLast()) : output
+        let last = (line as NSString).lastPathComponent
+        guard line.hasPrefix("/"), !line.unicodeScalars.contains(where: { $0.value < 0x20 || (0x7f...0x9f).contains($0.value) }),
+              last.count == 18, last.hasPrefix("k-"), last.dropFirst(2).allSatisfy("0123456789abcdef".contains) else { return nil }
+        return line
+    }
+}

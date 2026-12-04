@@ -88,3 +88,41 @@ import Testing
     }
     #expect(SSHCommand.sha256(t, d + "/missing", timeout: 20) == nil)
 } }
+
+/// A copy's folder: made owner-only under its base, printed whole; only Kermo's own folders from more than a day ago
+/// go — not a folder of another name, not a link to one (nor what it points to), not today's.
+@Test func runFolderClearsOnlyItsOwnOldFolders() throws {
+    let fm = FileManager.default, root = NSTemporaryDirectory() + "runfolder-\(UUID().uuidString)", base = root + "/run"
+    defer { try? fm.removeItem(atPath: root) }
+    for d in ["run/k-00000000000000aa", "run/k-00000000000000bb", "run/old-other", "victim", "run/keep"] {
+        try fm.createDirectory(atPath: root + "/" + d, withIntermediateDirectories: true)
+    }
+    try Data("x".utf8).write(to: URL(fileURLWithPath: root + "/victim/v"))
+    try fm.createSymbolicLink(atPath: base + "/k-00000000000000cc", withDestinationPath: root + "/victim")
+    let old = Date().addingTimeInterval(-2 * 86400)
+    for d in ["run/k-00000000000000aa", "run/old-other", "victim"] { try fm.setAttributes([.modificationDate: old], ofItemAtPath: root + "/" + d) }
+    var lt = timeval(tv_sec: Int(old.timeIntervalSince1970), tv_usec: 0)
+    _ = withUnsafePointer(to: &lt) { p in [p.pointee, p.pointee].withUnsafeBufferPointer { lutimes(base + "/k-00000000000000cc", $0.baseAddress) } }
+
+    let p = Process(), out = Pipe()
+    p.executableURL = URL(fileURLWithPath: "/bin/sh")
+    p.arguments = ["-c", RunFile.folderCommand(base: ShellContext.quote(base))]
+    p.standardOutput = out
+    try p.run()
+    p.waitUntilExit()
+    let made = try #require(RunFile.folder(from: String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)))
+    #expect((made as NSString).deletingLastPathComponent == (base as NSString).resolvingSymlinksInPath)
+    let left = Set(try fm.contentsOfDirectory(atPath: base))
+    #expect(left == ["k-00000000000000bb", "k-00000000000000cc", "old-other", "keep", (made as NSString).lastPathComponent], "only the old k- folder went")
+    #expect(fm.fileExists(atPath: root + "/victim/v"))
+    for d in [base, made] { #expect(((try? fm.attributesOfItem(atPath: d)[.posixPermissions]) as? Int) == 0o700, "\(d)") }
+}
+
+@Test func runFolderAnswerIsTakenOnlyWhole() {
+    #expect(RunFile.folder(from: "/home/u/.cache/kermo/run/k-0123456789abcdef\n") == "/home/u/.cache/kermo/run/k-0123456789abcdef")
+    for bad in ["", "k-0123456789abcdef", "/a/k-0123456789abcdeg", "/a/k-0123456789abcde", "/a/b\n/a/k-0123456789abcdef",
+                "/a\u{1b}[2J/k-0123456789abcdef", "/a/k-0123456789ABCDEF", "motd\n/a/k-0123456789abcdef"] {
+        #expect(RunFile.folder(from: bad) == nil, "\(bad)")
+    }
+    #expect(RunFile.folderCommand(base: "b") != RunFile.folderCommand(base: "b"), "a new name each time")
+}
