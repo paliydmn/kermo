@@ -115,6 +115,16 @@ extension EditorWindowTests {
         #expect(p.strip.frame.width > clip.bounds.width * 2 && h.active === docs.last && seen(docs.last!), "the new tab, at the end, in view")
         h.select(docs[0])
         #expect(seen(docs[0]) && clip.bounds.minX < 10, "\(clip.bounds.minX)")
+        // A tab dragged near the row's edge — inside it: a full-screen window's left edge is the screen's.
+        let row = try #require(p.row.scroll as? TabScroll), mid = clip.bounds.midY
+        row.edgeScroll(clip.convert(NSPoint(x: clip.bounds.maxX - 5, y: mid), to: nil))
+        let right = clip.bounds.minX
+        #expect(right > 0, "near the right edge: scrolled right")
+        row.edgeScroll(clip.convert(NSPoint(x: clip.bounds.minX + 5, y: mid), to: nil))
+        #expect(clip.bounds.minX < right, "near the left edge: back left")
+        row.edgeScroll(clip.convert(NSPoint(x: clip.bounds.midX, y: mid), to: nil))
+        #expect(clip.bounds.minX < right, "mid-row: still")
+        h.select(docs[0])
         let wheel = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0).flatMap(NSEvent.init(cgEvent:)))
         p.row.scrollWheel(with: wheel)
         let x = clip.bounds.minX
