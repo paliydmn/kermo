@@ -673,15 +673,21 @@ final class ClosureButton: NSButton {
         let detail = Activity.label((last?.text ?? "").bidiVisible, color: last?.error == true ? Palette.fail : .secondaryLabelColor)
         detail.lineBreakMode = .byTruncatingTail
         detail.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        if r.running { reportCards.append((id, routeLabel, detail)) }
-        return box([head, detail], indent: [detail], highlighted: false)
+        if r.running {
+            reportCards.append((id, routeLabel, detail))
+            return box([head, detail], indent: [detail], highlighted: false)
+        }
+        // How it ended on a line of its own (the buttons leave the route too little room), then its last line, if any.
+        let ended = Activity.label(r.summary, color: .secondaryLabelColor)
+        let lines = [ended] + (last == nil ? [] : [detail])
+        return box([head] + lines, indent: lines, highlighted: false)
     }
 
-    /// "PROD Report on web-01 · running 1:14" / "· exit 2 · took 0:41 · 12:21", one line.
+    /// "PROD Report on web-01 · running 1:14", one line; a finished one's without how it went.
     private func route(_ r: Report) -> NSAttributedString {
         let out = r.on.map(SavedServer.isProd) == true ? NSMutableAttributedString(attributedString: Chip.prod.text) : NSMutableAttributedString()
-        let state = r.running ? "running \(Activity.duration(Date().timeIntervalSince(r.started)))" : r.summary
-        out.append(NSAttributedString(string: (out.length > 0 ? " " : "") + "Report on \(r.place.bidiVisible) · " + state,
+        let state = r.running ? " · running \(Activity.duration(Date().timeIntervalSince(r.started)))" : ""   // a finished one's: its own line
+        out.append(NSAttributedString(string: (out.length > 0 ? " " : "") + "Report on \(r.place.bidiVisible)" + state,
                                       attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
         let para = NSMutableParagraphStyle()
         para.lineBreakMode = .byTruncatingTail

@@ -137,10 +137,15 @@ final class Inbox: @unchecked Sendable {
     }
 }
 
-/// An output window, seeing its key equivalents before the main menu does (⌘R is Refresh there).
+/// An output window, seeing its key equivalents before the main menu does (⌘R is Refresh there) — and ↩ before its
+/// text does (a read-only text view took the first ↩, and focus went to the window).
 private final class KeyWindow: NSWindow {
     var onKey: ((NSEvent) -> Bool)?
     override func performKeyEquivalent(with event: NSEvent) -> Bool { onKey?(event) == true || super.performKeyEquivalent(with: event) }
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, [36, 76].contains(event.keyCode), onKey?(event) == true { return }
+        super.sendEvent(event)
+    }
 }
 
 /// Lines of several servers (`MultiRun`) read off their pipes and not shown yet: the main thread takes them in batches.
@@ -513,6 +518,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
                 if self.stopAsked { self.forceKill() }   // a child that ignored the SIGTERM: `gone` would spare it
                 self.gone = true
                 self.uncover()
+                self.window?.docFrame?.showKeys()   // ↩ closes it now
             }
             onExit(self.status)
             if self.reports, self.hidden { self.window?.close() }   // Activity has it now

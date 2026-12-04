@@ -281,6 +281,11 @@ extension ServerLockTests {
         let red = (w.docFrame?.scroll.documentView as? NSTextView)?.textStorage?.attribute(.foregroundColor, at: (text(w) as NSString).range(of: "err").location, effectiveRange: nil) as? NSColor
         #expect(red == Palette.fail, "stderr in red")
         #expect(OutputWindow.keys(of: w)?.first?.key == "↩")
+        // ↩ with its text focused closes it (the text view took the first one).
+        w.makeFirstResponder(w.docFrame?.scroll.documentView)
+        w.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil,
+                                     characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+        #expect(!w.isVisible, "↩ closed it")
 
         // Past its wait: the choice; it said nothing yet, so Run in Terminal too. Wait More covers it again; Stop ends it.
         OutputWindow.reportWait = 1.5
