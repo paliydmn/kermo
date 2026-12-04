@@ -15,6 +15,8 @@ Release:
 
 ## [Unreleased]
 
+## [2.4] - 2026-12-04
+
 ### Added
 - **Run On ▸** in a file's menu runs a program or a script in the terminal, in its folder: on the machine it's on, or on This Mac or any server from a copy there (owner-only, in a folder of its own; Kermo's day-old ones are cleared). On a server it runs as the server's user, never as root. ⌥ leaves the line waiting for arguments. Production asks every time, once for a copy and its run, and logs the file's SHA-256. → [Run a file](docs/files.md#run-a-file)
 - **Report On ▸** runs such a file without the terminal and shows only its output, in a window you can leave open: after a minute it asks whether to wait more, show the output as it comes, or stop. **In Activity** (or closing the window) leaves it running there; Activity keeps the last 50 reports with their output — Show Report, Run Again — and a failed one is marked until you look; a long one that ends while Kermo is in the background sends a notification. → [Run a file](docs/files.md#run-a-file)
@@ -614,7 +616,8 @@ The first public release. Kermo was previously called DFileManager; settings and
 - **Themes:** System, Midnight Commander, Far Manager and 10 more.
 - **`fm` command** to open folders from the shell.
 
-[Unreleased]: https://github.com/paliydmn/kermo/compare/v2.3...HEAD
+[Unreleased]: https://github.com/paliydmn/kermo/compare/v2.4...HEAD
+[2.4]: https://github.com/paliydmn/kermo/releases/tag/v2.4
 [2.3]: https://github.com/paliydmn/kermo/releases/tag/v2.3
 [2.2.1]: https://github.com/paliydmn/kermo/releases/tag/v2.2.1
 [2.2]: https://github.com/paliydmn/kermo/releases/tag/v2.2
