@@ -133,7 +133,7 @@ extension ServerLockTests {
         AppDelegate.answering = { q, buttons, safe in asked.append(q); return safe ?? buttons.count - 1 }   // ↩
         let tabs = a.terminal.tabs.count
         await a.runFile(nasty, typed: false)
-        #expect(asked.count == 1 && a.terminal.tabs.count == tabs, "cancelled: no tab")
+        #expect(asked == ["Run “\(name)” on pr24@dfm-pr24.invalid?"] && a.terminal.tabs.count == tabs, "cancelled: no tab")
         AppDelegate.answering = { _, _, _ in 0 }   // ⌘↩ Run
         await a.runFile(nasty, typed: false)
         let ssh = try #require(a.terminal.current)

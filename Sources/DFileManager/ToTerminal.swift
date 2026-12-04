@@ -73,9 +73,11 @@ extension AppDelegate {
     /// typed into before its shell takes text (a password prompt is in the tab): Execute starts it with the text as its
     /// command, Send waits for the prompt. Execute asks Touch ID for a locked server, asks on production every time
     /// (↩ = Cancel, on `askOn`) and goes into its production log (`path`: the file it came from; `sha256`: its hash, taken
-    /// there once production's question passed — nil, the line has none). `say`: words meanwhile.
+    /// there once production's question passed — nil, the line has none; `file`: the question names it, not the text).
+    /// `say`: words meanwhile.
     func toTerminal(_ text: String, run: Bool, on target: SFTPTarget?, folder: String?, path: String?, owner: AnyObject,
-                    askOn: NSWindow?, say: @escaping @MainActor (String) -> Void = { _ in }, sha256: (() async -> String?)? = nil) async -> ToTerminal {
+                    askOn: NSWindow?, say: @escaping @MainActor (String) -> Void = { _ in }, file: String? = nil,
+                    sha256: (() async -> String?)? = nil) async -> ToTerminal {
         let body: String
         switch TerminalText.checked(text) {
         case .failure(let r): return .notSent(r.words)
@@ -89,11 +91,12 @@ extension AppDelegate {
         if run, let target {
             switch await gate([target], to: "run “\(String(body.prefix(60)).bidiVisible)” on", on: askOn, question: {   // ↩ = Cancel
                 guard SavedServer.isProd(target) else { return nil }
-                var c = Confirm("Run this in the terminal on \(name)?", on: user!, action: "Run")
+                var c = Confirm(file.map { "Run “\($0.bidiVisible)” on \(name)?" } ?? "Run this in the terminal on \(name)?", on: user!, action: "Run")
                 let tab = (owner as? Editor)?.terminal != nil ? "it was copied from" : "this file used before"   // a terminal's copy
                 c.runs = asked != nil ? "In the SSH tab on \(name) \(tab) — as whoever is logged in there now."   // a `sudo -i` there isn't seen
                     : "In a new SSH tab on \(name), as its user" + (target.sudo ? " — not root" : "") + ", in \(dir)."
                 c.command = body
+                if sha256 != nil { c.note = "Goes into the production log with the file's SHA-256." }
                 return c
             }) {
             case .locked: return .notSent("\(target.host) stays locked")

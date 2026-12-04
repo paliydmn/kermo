@@ -69,7 +69,7 @@ extension AppDelegate {
         // For production's log, as the user who runs it; 10 s at most — the line goes without it.
         let sum = f.target.map { t in { await Blocking.run(.userInitiated) { SSHCommand.sha256(t.asUser, f.path, env: env, timeout: 10) } } }
         let r = await toTerminal(typed ? "cd -- \(ShellContext.quote(f.dir)) && \(line) " : line, run: !typed, on: f.target, folder: f.dir,
-                                 path: f.path, owner: NSObject(), askOn: window, say: { p.flash($0) }, sha256: sum)
+                                 path: f.path, owner: NSObject(), askOn: window, say: { p.flash($0) }, file: f.name, sha256: sum)
         switch r {
         case .sent(let words): p.flash(words)
         case .notSent(let why):
