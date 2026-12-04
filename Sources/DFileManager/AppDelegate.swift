@@ -112,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         SFTP.sudoPassword = { SudoPasswords.password($0, wrong: $1) }
         SFTP.sudoPasswordTaken = { SudoPasswords.taken($0, $1) }
         PanelViewController.toolsItem = { [unowned self] in toolsItem(for: $0) }
+        PanelViewController.runItems = { [unowned self] in runItems($1, in: $0) }
         askpass = SSHAskpass.serve()
         AIAgents.apply(self)
         ServerLock.servers = { [unowned self] in savedServers }

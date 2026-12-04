@@ -76,3 +76,12 @@ import Testing
     }
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir) == [name], "no x, no y: only the file ran")
 }
+
+/// Production's log hash of a server's file: hashed there, the one bytes give; nil for one that isn't there.
+@Test(.timeLimit(.minutes(1))) func sha256OfAServersFile() throws { try withTestSSHD { t, d, _ in
+    let path = d + "/a b$(touch x);'c.sh", data = Data("echo hi\n".utf8)
+    try data.write(to: URL(fileURLWithPath: path))
+    #expect(SSHCommand.sha256(t, path, timeout: 20) == ToolCatalog.sum(data))
+    #expect(SSHCommand.sha256(t, d + "/missing", timeout: 20) == nil)
+    #expect(!FileManager.default.fileExists(atPath: d + "/x"))
+} }

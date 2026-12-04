@@ -3127,6 +3127,9 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         add("Get Info", "file.info")
         add("Reveal in Finder", "file.reveal")
         add("Open in Terminal", "file.terminal")
+        let run = Self.runItems(self, it)
+        if !run.isEmpty { menu.addItem(.separator()) }
+        run.forEach(menu.addItem)
         menu.addItem(.separator())
         add("Copy Path", "edit.copyPath")
         add("Copy Name", "edit.copyName")
@@ -3179,6 +3182,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     /// Tools ▸ for a server (`AppDelegate.toolsItem`): set at launch.
     static var toolsItem: @MainActor (SFTPTarget) -> NSMenuItem? = { _ in nil }
+    /// Run On ▸ and its ⌥ twin for a row's item (`AppDelegate.runItems`): set at launch.
+    static var runItems: @MainActor (PanelViewController, FileItem) -> [NSMenuItem] = { _, _ in [] }
 
     private func fillOpenWith(_ m: NSMenu, for url: URL) {
         for app in NSWorkspace.shared.urlsForApplications(toOpen: url) {

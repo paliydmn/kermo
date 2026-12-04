@@ -72,9 +72,10 @@ extension AppDelegate {
     /// SSH one for Send only: its remote state is just a sign); else a new one in `folder`. A new SSH tab is never
     /// typed into before its shell takes text (a password prompt is in the tab): Execute starts it with the text as its
     /// command, Send waits for the prompt. Execute asks Touch ID for a locked server, asks on production every time
-    /// (↩ = Cancel, on `askOn`) and goes into its production log (`path`: the file it came from). `say`: words meanwhile.
+    /// (↩ = Cancel, on `askOn`) and goes into its production log (`path`: the file it came from; `sha256`: its hash, taken
+    /// there once production's question passed — nil, the line has none). `say`: words meanwhile.
     func toTerminal(_ text: String, run: Bool, on target: SFTPTarget?, folder: String?, path: String?, owner: AnyObject,
-                    askOn: NSWindow?, say: @escaping @MainActor (String) -> Void = { _ in }) async -> ToTerminal {
+                    askOn: NSWindow?, say: @escaping @MainActor (String) -> Void = { _ in }, sha256: (() async -> String?)? = nil) async -> ToTerminal {
         let body: String
         switch TerminalText.checked(text) {
         case .failure(let r): return .notSent(r.words)
@@ -100,6 +101,8 @@ extension AppDelegate {
             case .pass: break
             }
         }
+        // Before the tab is chosen: nothing waits between that and the typing.
+        let sum = run && target.map(SavedServer.isProd) == true ? await sha256?() : nil
         // The tab, chosen now (a question may have stood a while): the owner's, the current one, else a new one — on
         // production only the one the question named.
         var mineNow = own()
@@ -113,7 +116,7 @@ extension AppDelegate {
                 if run {   // it runs the text itself: nothing typed while ssh may ask for a password in the tab
                     let asks = await Blocking.run(.userInitiated) { !SFTP.isConnected(user) && !SFTP.hasPassword(user) }   // a login there: the keys go to it
                     terminal.newSSH(user, command: TerminalText.command(body, in: dir))
-                    AuditLog.write(user, "command", paths: [path].compactMap { $0 }, command: body, exit: nil)   // its end is the terminal's
+                    AuditLog.write(user, "command", paths: [path].compactMap { $0 }, command: body, exit: nil, sha256: sum)   // its end is the terminal's
                     guard let t = terminal.current else { return .notSent("No terminal tab") }
                     claim(t, for: owner)
                     show(t, keys: asks, askOn: askOn)
@@ -147,7 +150,7 @@ extension AppDelegate {
             guard await terminal.enter(t, dir, typing: EmbeddedTerminal.typing) else { return .notSent("The shell couldn't go to \((dir as NSString).lastPathComponent) — nothing run") }
         }
         EmbeddedTerminal.typing(t, bytes)
-        if run, let user { AuditLog.write(user, "command", paths: [path].compactMap { $0 }, command: body, exit: nil) }
+        if run, let user { AuditLog.write(user, "command", paths: [path].compactMap { $0 }, command: body, exit: nil, sha256: sum) }
         if run || new { claim(t, for: owner) }   // in its folder now: a Send into another tab isn't
         if run || !new { show(t, keys: !run, askOn: askOn) }   // a new tab's Send has the keys there already
         return .sent((run ? "Ran in" : "Typed into") + (new ? " a new tab: " : " ") + t.label + (run ? "" : " — ↩ there runs it"))

@@ -52,3 +52,19 @@ public struct RunFile: Equatable, Sendable {
         return words.first.map { [$0] + words.dropFirst().filter { !$0.isEmpty } }
     }
 }
+
+extension RunFile {
+    /// The first `headSize` bytes of this Mac's `path`; nil where a read could wait or cost: not a plain file, on a
+    /// network volume, or still in the cloud (a read would download it whole first).
+    public static func head(_ path: String) -> Data? {
+        var st = stat(), fs = statfs()
+        guard lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFREG, st.st_flags & UInt32(SF_DATALESS) == 0,
+              statfs(path, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0 else { return nil }
+        let fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var buf = [UInt8](repeating: 0, count: headSize)
+        let n = read(fd, &buf, headSize)
+        return n < 0 ? nil : Data(buf[0..<n])
+    }
+}
