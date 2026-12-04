@@ -3,6 +3,8 @@ import AppKit
 import Testing
 @testable import DFileManager
 
+private typealias RunPlace = AppDelegate.RunPlace
+
 // Task 24 PR 1: Run On ▸ — a file run in the terminal on the machine it is on.
 
 private func tempDir() throws -> String {
@@ -28,6 +30,7 @@ extension ServerLockTests {
         defer { PanelViewController.runItems = hook; try? FileManager.default.removeItem(atPath: d) }
         try put(script, d + "/tool", mode: 0o755)
         try put(Data([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]), d + "/netprobe", mode: 0o755)
+        try put(Data([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1]), d + "/macprog", mode: 0o755)
         try put(Data("echo\n".utf8), d + "/s.sh", mode: 0o644)
         try put(Data("x\n".utf8), d + "/notes.txt", mode: 0o644)
         try put(Data([0xff, 0xd8, 0xff, 0xe0]), d + "/photo.jpg", mode: 0o777)
@@ -37,7 +40,17 @@ extension ServerLockTests {
         panel.loadViewIfNeeded()
         app.panels = [panel]
         defer { panel.shutdown() }
-        await until("listed") { panel.listedItems.count == 6 }
+        await until("listed") { panel.listedItems.count == 7 }
+        var web = SavedServer(address: "u24@dfm-web24.invalid")!
+        (web.name, web.prod) = ("web-01", true)
+        app.savedServers = [web]
+        ServerLock.servers = { [web] }
+        defer { ServerLock.servers = { [] } }
+        func opened(_ it: NSMenuItem) -> [NSMenuItem] {
+            guard let m = it.submenu else { return [] }
+            m.delegate?.menuNeedsUpdate?(m)
+            return m.items
+        }
         func menu(_ name: String) -> NSMenu {
             panel.moveCursor(toName: name)
             let m = NSMenu()
@@ -50,12 +63,18 @@ extension ServerLockTests {
             let run = try #require(m.items.first { $0.title == "Run On" }), alt = try #require(m.items.first { $0.title == "Run With Arguments On" })
             #expect(titles.firstIndex(of: "Run On") == titles.firstIndex(of: "Open in Terminal")! + 2 && m.items[titles.firstIndex(of: "Run On")! - 1].isSeparatorItem)
             #expect(!run.isAlternate && alt.isAlternate && alt.keyEquivalentModifierMask == .option && alt.keyEquivalent == run.keyEquivalent, "\(name): ⌥ swaps them")
-            let here = try #require(run.submenu?.items.first)
-            #expect(run.submenu?.items.count == 1 && here.title == "This Mac" && here.action != nil && here.badge?.stringValue == "here")
-            #expect(alt.submenu?.items.map(\.isSectionHeader) == [true, false] && alt.submenu?.items.last?.title == "This Mac")
+            let rows = opened(run), alts = opened(alt)
+            #expect(rows.count >= 3 && rows[0].title == "This Mac" && rows[0].action != nil && rows[0].badge?.stringValue == "here" && rows[1].isSeparatorItem)
+            let web = try #require(rows.first { $0.title.hasSuffix("web-01") })
+            #expect(web.action != nil && web.badge?.stringValue?.hasPrefix("copies ") == true && web.attributedTitle?.string == "PROD web-01", "another machine: a copy goes there")
+            #expect(alts.first?.isSectionHeader == true && alts.dropFirst().map(\.title) == rows.map(\.title), "the same machines under its header")
+            #expect(opened(alt).count == alts.count, "built again as it opens, not added to")
         }
-        let linux = try #require(menu("netprobe").items.first { $0.title == "Run On" }?.submenu?.items.first)
-        #expect(linux.title == "This Mac" && linux.action == nil && linux.badge?.stringValue == "Linux program", "a Linux program: not here")
+        let linux = opened(try #require(menu("netprobe").items.first { $0.title == "Run On" }))
+        #expect(linux[0].title == "This Mac" && linux[0].action == nil && linux[0].badge?.stringValue == "Linux program", "a Linux program: not here")
+        #expect(linux.first { $0.title.hasSuffix("web-01") }?.action != nil, "but on a server")
+        let mac = opened(try #require(menu("macprog").items.first { $0.title == "Run On" }))
+        #expect(mac[0].action != nil && mac.dropFirst(2).allSatisfy { $0.action == nil && $0.badge?.stringValue == "Mac program" }, "a Mac program: on no server")
         for name in ["notes.txt", "photo.jpg", "sub"] {
             #expect(!menu(name).items.contains { $0.title.hasPrefix("Run ") }, "\(name)")
         }
@@ -67,8 +86,7 @@ extension ServerLockTests {
         #expect(off.count == 2 && off.allSatisfy { $0.submenu == nil && $0.action == nil && $0.badge?.stringValue == "one file at a time" })
         panel.unmarkAll()
         // The palette's: on the cursor's file; nothing for what doesn't run.
-        for (name, said) in [("notes.txt", "“notes.txt” isn't a program or a script"), ("sub", "Only a file runs"),
-                             ("netprobe", "“netprobe” is a Linux program: run it on a server")] {
+        for (name, said) in [("notes.txt", "“notes.txt” isn't a program or a script"), ("sub", "Only a file runs")] {
             panel.moveCursor(toName: name)
             app.runFileOn()
             #expect(panel.statusText == said)
@@ -118,15 +136,15 @@ extension ServerLockTests {
         func paste(_ t: EmbeddedTerminal.Tab, _ s: String) -> String { t.bracketed ? "\u{1b}[200~" + s + "\u{1b}[201~" : s }
 
         // This Mac: a new shell in the first folder; the second run takes it to its own folder first.
-        await a.runFile(.init(target: nil, path: dir + "/one/tool", run: tool), typed: false)
+        await a.runFile(.init(target: nil, path: dir + "/one/tool", run: tool, size: 0), typed: false)
         let shell = try #require(a.terminal.current)
         #expect(a.terminal.tabs.count == 1 && shell.host == nil)
         await until("at its prompt") { shell.isAtPrompt }
-        await a.runFile(.init(target: nil, path: dir + "/two/tool", run: tool), typed: false)
+        await a.runFile(.init(target: nil, path: dir + "/two/tool", run: tool, size: 0), typed: false)
         #expect(typed.suffix(2).map(\.text) == ["\u{15} cd \(ShellContext.quote(dir + "/two"))\r", "\u{15}" + paste(shell, "./tool") + "\r"])
         // ⌥: whichever tab takes it, the folder comes with the line; nothing runs.
         await until("back at its prompt") { shell.isAtPrompt }
-        await a.runFile(.init(target: nil, path: dir + "/one/tool", run: tool), typed: true)
+        await a.runFile(.init(target: nil, path: dir + "/one/tool", run: tool, size: 0), typed: true)
         #expect(typed.last?.tab == shell.id && typed.last?.text == paste(shell, "cd -- \(ShellContext.quote(dir + "/one")) && ./tool "), "no ^U, no ↩")
         #expect(FileManager.default.isExecutableFile(atPath: dir + "/one/tool") && (try? FileManager.default.attributesOfItem(atPath: dir + "/two/tool")[.posixPermissions] as? Int) == 0o755)
 
@@ -135,7 +153,7 @@ extension ServerLockTests {
         var prod = SavedServer(address: "pr24@dfm-pr24.invalid")!
         prod.prod = true
         ServerLock.servers = { [prod] }
-        let name = "a b$(touch x);'c.sh", nasty = AppDelegate.RunPlace(target: t.asRoot(), path: "/srv/app/" + name, run: RunFile(program: nil, interpreter: ["bash"]))
+        let name = "a b$(touch x);'c.sh", nasty = AppDelegate.RunPlace(target: t.asRoot(), path: "/srv/app/" + name, run: RunFile(program: nil, interpreter: ["bash"]), size: 0)
         var asked: [String] = []
         AppDelegate.answering = { q, buttons, safe in asked.append(q); #expect(safe == buttons.count - 1, "↩ is Cancel"); return safe ?? buttons.count - 1 }   // ↩
         let tabs = a.terminal.tabs.count
@@ -149,6 +167,81 @@ extension ServerLockTests {
         Config.flush()
         let logged = String(decoding: FileManager.default.contents(atPath: dir + "/audit.jsonl") ?? Data(), as: UTF8.self)
         #expect(logged.contains("\"command\":\"bash 'a b$(touch x);'\\\\''c.sh'\"") && logged.contains("\"paths\":[\"/srv/app/a b$(touch x);'c.sh\"]") && !logged.contains("\"root\""))
+    }
+
+    /// Run On another machine (a `.local()` server: this Mac's sftp-server and sh): the copy goes through the queue
+    /// into a folder of its own — owner-only, the file itself untouched — and runs from there; a Linux program's copy
+    /// to This Mac goes again, nothing run. To production: one question for both (↩ = Cancel: nothing made, nothing
+    /// copied), then a new SSH tab runs the copy as the user; the copy and the run in its log.
+    @Test func runOnAnotherMachineRunsACopy() async throws {
+        _ = NSApplication.shared
+        let dir = try tempDir()
+        let a = AppDelegate()
+        a.window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        a.panels = [PanelViewController(tabs: [dir], index: 0, showHidden: false)]
+        a.panels.forEach { $0.loadViewIfNeeded() }
+        a.ops = OpsController(window: a.window) { [unowned a] in a.jobFinished($0) }
+        let panels = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 400))
+        a.window.setContentSize(panels.frame.size)
+        a.window.contentView!.addSubview(panels)
+        a.terminal = EmbeddedTerminal(covering: panels)
+        var typed: [String] = []
+        let typing = EmbeddedTerminal.typing, log = AuditLog.path, copies = AppDelegate.runCopies, there = AppDelegate.runCopiesThere
+        EmbeddedTerminal.typing = { t, b in
+            let s = String(decoding: b, as: UTF8.self)
+            typed.append(s)
+            if s.hasPrefix("\u{15} cd ") { t.view.type(b) }
+        }
+        (AuditLog.path, AppDelegate.runCopies, AppDelegate.runCopiesThere) = (dir + "/audit.jsonl", dir + "/mac", ShellContext.quote(dir + "/there"))
+        defer {
+            (EmbeddedTerminal.typing, AuditLog.path, AppDelegate.runCopies, AppDelegate.runCopiesThere) = (typing, log, copies, there)
+            (AppDelegate.answering, ServerLock.servers) = (nil, { [] })
+            a.terminal.tabs.forEach { $0.view.process?.terminate() }
+            a.panels.forEach { $0.shutdown() }
+            try? FileManager.default.removeItem(atPath: dir)
+        }
+        let fm = FileManager.default, src = dir + "/src"
+        try fm.createDirectory(atPath: src, withIntermediateDirectories: true)
+        try put(script, src + "/tool", mode: 0o755)
+        try put(Data([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]), src + "/lx", mode: 0o755)
+        let server = SFTPTarget.local(port: 24), me = RunFile(program: nil, interpreter: nil)
+        func folders(_ d: String) -> [String] { ((try? fm.contentsOfDirectory(atPath: d)) ?? []).map { d + "/" + $0 } }
+        func mode(_ p: String) -> Int? { (try? fm.attributesOfItem(atPath: p)[.posixPermissions]) as? Int }
+
+        // A server's file to This Mac: copied, owner-only, run from its folder in a new shell.
+        await a.runCopy(.init(target: server, path: src + "/tool", run: me, size: Int64(script.count)), on: nil, typed: false)
+        let made = try #require(folders(dir + "/mac").first)
+        #expect(folders(dir + "/mac").count == 1 && mode(dir + "/mac") == 0o700 && mode(made) == 0o700 && mode(made + "/tool") == 0o700 && mode(src + "/tool") == 0o755)
+        let shell = try #require(a.terminal.current)
+        await until("ran") { typed.last?.hasSuffix("./tool\r") == true || typed.last?.hasSuffix("./tool\u{1b}[201~\r") == true }
+        #expect(shell.host == nil && shell.shellCwd == (made as NSString).resolvingSymlinksInPath, "in the copy's folder")
+        #expect(a.ops.history.entries.contains { $0.title.hasPrefix("Copy “tool” → This Mac") }, "in Activity, as a copy")
+
+        // A Linux program to This Mac: its copy goes again, nothing typed.
+        await until("at its prompt") { shell.isAtPrompt }
+        let n = typed.count
+        await a.runCopy(.init(target: server, path: src + "/lx", run: me, size: 8), on: nil, typed: false)
+        #expect(folders(dir + "/mac").count == 1 && typed.count == n && a.active.statusText == "“lx” is a Linux program: run it on a server — the copy is gone")
+
+        // This Mac's file to a production server: one question, ↩ = Cancel — no folder, no copy.
+        var prod = SavedServer(target: SFTPTarget(host: "localhost", port: 24))
+        prod.prod = true
+        ServerLock.servers = { [prod] }
+        var asked: [String] = []
+        AppDelegate.answering = { q, buttons, safe in asked.append(q); return safe ?? buttons.count - 1 }   // ↩
+        let mine = RunPlace(target: nil, path: src + "/tool", run: me, size: Int64(script.count))
+        await a.runCopy(mine, on: server, typed: false)
+        #expect(asked.count == 1 && asked[0].hasPrefix("Copy “tool” to ") && asked[0].hasSuffix(" and run it there?") && folders(dir + "/there").isEmpty)
+        AppDelegate.answering = { q, _, _ in asked.append(q); return 0 }   // ⌘↩ Copy and Run
+        await a.runCopy(mine, on: server, typed: false)
+        let copy = try #require(folders(dir + "/there").first, "\(a.active.statusText)") + "/tool"
+        #expect(asked.count == 2, "asked once for the copy and the run")
+        #expect(mode(copy) == 0o700 && fm.contentsEqual(atPath: copy, andPath: src + "/tool"))
+        let ssh = try #require(a.terminal.current)
+        #expect(ssh.kind == .ssh(server.asUser) && ssh.command == TerminalText.command("./tool", in: (copy as NSString).deletingLastPathComponent))
+        Config.flush()
+        let logged = String(decoding: fm.contents(atPath: dir + "/audit.jsonl") ?? Data(), as: UTF8.self)
+        #expect(logged.contains("\"action\":\"copy\"") && logged.contains("\"command\":\"./tool\""), "the copy and the run")
     }
 
     /// Production's log gets the hash `toTerminal` is handed, taken only once the question passed; nowhere else asks it.

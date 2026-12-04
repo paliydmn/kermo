@@ -73,11 +73,13 @@ extension AppDelegate {
     /// typed into before its shell takes text (a password prompt is in the tab): Execute starts it with the text as its
     /// command, Send waits for the prompt. Execute asks Touch ID for a locked server, asks on production every time
     /// (↩ = Cancel, on `askOn`) and goes into its production log (`path`: the file it came from; `sha256`: its hash, taken
-    /// there once production's question passed — nil, the line has none; `file`: the question names it, not the text).
-    /// `say`: words meanwhile.
+    /// there once production's question passed — nil, the line has none; `file`: the question names it, not the text;
+    /// `asked`: the caller put production's question already — Touch ID still asks if the unlock ran out). `fresh`: a
+    /// server's text goes into a new SSH tab only, never one that may be someone else's (root) by now. `say`: words
+    /// meanwhile.
     func toTerminal(_ text: String, run: Bool, on target: SFTPTarget?, folder: String?, path: String?, owner: AnyObject,
-                    askOn: NSWindow?, say: @escaping @MainActor (String) -> Void = { _ in }, file: String? = nil,
-                    sha256: (() async -> String?)? = nil) async -> ToTerminal {
+                    askOn: NSWindow?, say: @escaping @MainActor (String) -> Void = { _ in }, file: String? = nil, asked prodAsked: Bool = false,
+                    fresh: Bool = false, sha256: (() async -> String?)? = nil) async -> ToTerminal {
         let body: String
         switch TerminalText.checked(text) {
         case .failure(let r): return .notSent(r.words)
@@ -90,7 +92,7 @@ extension AppDelegate {
         let asked = own()
         if run, let target {
             switch await gate([target], to: "run “\(String(body.prefix(60)).bidiVisible)” on", on: askOn, question: {   // ↩ = Cancel
-                guard SavedServer.isProd(target) else { return nil }
+                guard !prodAsked, SavedServer.isProd(target) else { return nil }
                 var c = Confirm(file.map { "Run “\($0.bidiVisible)” on \(name)?" } ?? "Run this in the terminal on \(name)?", on: user!, action: "Run")
                 let tab = (owner as? Editor)?.terminal != nil ? "it was copied from" : "this file used before"   // a terminal's copy
                 c.runs = asked != nil ? "In the SSH tab on \(name) \(tab) — as whoever is logged in there now."   // a `sudo -i` there isn't seen
@@ -110,12 +112,12 @@ extension AppDelegate {
         let sum = hashes ? await sha256?() : nil, unhashed = hashes && sum == nil ? " — the log has no SHA-256: the server gave none" : ""
         // The tab, chosen now (a question may have stood a while): the owner's, the current one, else a new one — on
         // production only the one the question named.
-        var mineNow = own()
+        var mineNow = fresh && user != nil ? nil : own()
         if run, let target, SavedServer.isProd(target), mineNow !== asked {
             if asked != nil { return .notSent("The SSH tab the question named is busy now — nothing run") }
             mineNow = nil
         }
-        var tab = mineNow ?? terminal.current.flatMap { mine($0) && (user == nil || !run) ? $0 : nil }, new = false
+        var tab = mineNow ?? terminal.current.flatMap { mine($0) && (user == nil || !run && !fresh) ? $0 : nil }, new = false
         if tab == nil {
             if let user {
                 if run {   // it runs the text itself: nothing typed while ssh may ask for a password in the tab
