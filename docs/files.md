@@ -78,7 +78,13 @@ The **Activity** button in the toolbar (a clock going round; a ring that fills a
 
 ## Context menu
 
-Right-click an item for its menu: Open, Open With, Quick Look, View, Edit, Get Info, Reveal in Finder, Open in Terminal, Copy Path and Copy Name, then New File…, Rename…, Copy Here As…, Copy To…, Move To… and Move to Trash (Delete… on a server). Clicking an item outside the marked ones acts on it alone.
+Right-click an item for its menu: Open, Open With, Quick Look, View, Edit, Get Info, Reveal in Finder, Open in Terminal, **Run On ▸** for a file that runs, Copy Path and Copy Name, then New File…, Rename…, Copy Here As…, Copy To…, Move To… and Move to Trash (Delete… on a server). Clicking an item outside the marked ones acts on it alone.
+
+### Run a file
+
+**Run On ▸** runs a program or a script in the [terminal](terminal.md), on the machine it's on: **This Mac**, or the server of the panel. A file runs if it has its x bit (green in the list), or if it's a script by its extension — `.sh`, `.bash`, `.zsh`, `.py`, `.pl`, `.rb`, `.js`, `.php` — which runs through its interpreter: its `#!` line's, else `bash`, `zsh`, `python3`, `perl`, `ruby`, `node` or `php`. Kermo never changes the file to run it. A file on a disk of this Mac's (not a network one) is looked at first: a Linux program can't run on This Mac (its row says why), and a file whose bytes name no program and no `#!` doesn't run by its x bit alone (every file on a FAT disk has one). Run On is for one file at a time; it's also **Run File On…** in ⇧⌘P.
+
+It runs in the file's folder: a shell of this Mac's at its prompt goes there first, a server's file runs in a new SSH tab as the server's user — from a root panel too, never as root. Hold ⌥ for **Run With Arguments On ▸**: the line waits in the terminal, a `cd` to the folder in front of it, for you to add arguments and press ↩. On a [production server](safety.md#production-servers) Run asks every time, with ↩ on **Cancel**, and the [production log](safety.md#production-log) keeps the file's path and its SHA-256, as the server hashed it just before.
 
 Right-click empty space or `..` for the folder's menu: New File…, New Folder…, Paste; Open in Terminal; Copy Path, Reveal in Finder and Get Info of the folder (not inside an archive; on a server, Copy Path only); Show Hidden Files, **Sort By** (Name, Size, Modified, Reverse) and Calculate Folder Sizes; Git Changes in a repository.
 
