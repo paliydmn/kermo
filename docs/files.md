@@ -90,6 +90,8 @@ It runs in the file's folder: a shell of this Mac's at its prompt goes there fir
 
 Hold ⌥ for **Run With Arguments On ▸**: the line waits in the terminal, a `cd` to the folder in front of it, for you to add arguments and press ↩. Nothing runs before your ↩, so it doesn't ask to run and goes into no log; a copy to a production server still asks first. On a server the line goes into a new SSH tab, never into one that's open — someone may be root there by now.
 
+**Report On ▸** runs it the same way — here, or from a copy elsewhere — but without the terminal, and shows only what it printed, in a window of its own that you can leave open while you work. It gets no input: a script that reads gets end of file, not a wait. Until it ends you see what runs and for how long (⎋ stops it); after a minute it asks: **Wait 1 Min More** (↩), **Show Output** (from then on as it comes), **Stop** — and **Run in Terminal** if it said nothing yet, as a program waiting for input would. Then its output, errors in red, how it ended and how long it took: ↩ closes, ⌘C copies, ⌘S saves, ⌘R runs it again, and ✨ Explain looks at a failure (with [AI](ai.md) on). Closing the window, or quitting, stops it — on a server too. Something it started in the background (`nohup`, `&`) keeps going after it ends; the window shows how the file itself ended. On a production server it asks every time, and the production log gets the line, how it ended and the file's SHA-256. **File ▸ Report File On…** and ⇧⌘P do the same.
+
 ## Rename, create and link
 
 - ⇧F6 (⌥⇧6) **Rename…** renames the cursor item and preselects the name without its extension. A case-only change works; `/` is refused.
