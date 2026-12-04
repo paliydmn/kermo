@@ -177,6 +177,19 @@ extension SudoPasswordTests {
     #expect(gone, "sleep \(quiet) still runs")
     if !gone { kill(quiet, SIGKILL) }
 
+    // A script's own child goes with it (Report On's `./x` running a `sleep`).
+    try FileManager.default.removeItem(atPath: d + "/pid")
+    let (_, input2) = try start("sh -c 'sleep 30 & echo $! > \(d)/pid; wait'")
+    let child = try await pid()
+    try input2.fileHandleForWriting.close()
+    gone = false
+    for _ in 0..<50 where !gone {
+        gone = kill(child, 0) != 0
+        if !gone { try await Task.sleep(for: .milliseconds(100)) }
+    }
+    #expect(gone, "its child \(child) still runs")
+    if !gone { kill(child, SIGKILL) }
+
     let started = Date()
     let (p, held) = try start("sh -c 'echo done; exit 3'")
     while p.isRunning, Date().timeIntervalSince(started) < 5 { try await Task.sleep(for: .milliseconds(50)) }

@@ -292,6 +292,79 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
         }.start()
     }
 
+    /// Report On (task 24): `command` run as `start` runs it — no terminal, stdin empty; on a server it ends with ssh
+    /// (`follow`) — its output under a cover till it ends: what runs and for how long, ⎋ to stop. After a minute: Wait
+    /// 1 Min More (↩), Show Output (from then on as it comes), Stop — and, when it said nothing yet, Run in Terminal
+    /// (`inTerminal`: waiting for input it never gets here?). Once over: the output, ↩ closes, ⌘R `again`.
+    static func runReport(_ command: String, in dir: String, on server: SFTPTarget?, title: String, again: @escaping @MainActor (NSWindow?) async -> Bool,
+                          inTerminal: @escaping @MainActor () -> Void, onExit: @escaping @MainActor (Int32) -> Void) {
+        let w = OutputWindow(command, dir, server, false, server != nil, nil, onExit)
+        w.target = server?.asUser
+        w.window?.title = title.bidiVisible
+        (w.again, w.inTerminal, w.reports) = (again, inTerminal, true)
+        w.waitTill = w.started.addingTimeInterval(Self.reportWait)
+        w.coverRunning()
+        open.append(w)
+        w.showWindow(nil)
+        w.window?.listInWindowsMenu()
+    }
+    /// How long a report waits before asking. Tests: less.
+    static var reportWait: TimeInterval = 60
+
+    private var reports = false, waitTill = Date(), inTerminal: (@MainActor () -> Void)?
+    /// The running cover's words and their clock.
+    private var clock: (label: NSTextField, timer: Timer)?
+
+    private func coverRunning() {
+        let spin = NSProgressIndicator()
+        spin.style = .spinning
+        spin.startAnimation(nil)
+        let label = NSTextField(labelWithString: "")
+        label.alignment = .center
+        label.textColor = .secondaryLabelColor
+        let column = NSStackView(views: [spin, label]), view = NSView()
+        column.orientation = .vertical
+        column.spacing = 12
+        column.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(column)
+        NSLayoutConstraint.activate([column.centerXAnchor.constraint(equalTo: view.centerXAnchor), column.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+        window?.docFrame?.cover = view
+        let timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        RunLoop.main.add(timer, forMode: .common)   // on through a menu or a resize too
+        clock = (label, timer)
+        tick()
+    }
+
+    private func tick() {
+        guard let clock else { return }
+        clock.label.stringValue = "Running · \(Activity.duration(Date().timeIntervalSince(started)))\nIts output shows here when it ends. ⎋ stops it."
+        if Date() >= waitTill, !stopAsked { askToWait() }
+    }
+
+    /// A minute (more) gone: the choice, over the output so far.
+    private func askToWait() {
+        let quiet = tv?.string.isEmpty != false, t = Activity.duration(Date().timeIntervalSince(started))
+        uncover()
+        var choices: [(String, @MainActor () -> Void)] = [
+            ("Wait 1 Min More", { [weak self] in self?.waitTill = Date().addingTimeInterval(Self.reportWait); self?.coverRunning() }),
+            ("Show Output", { [weak self] in self?.uncover() }),
+            ("Stop", { [weak self] in self?.cancelOperation(nil) })]
+        if quiet, let inTerminal { choices.append(("Run in Terminal", { [weak self] in self?.window?.close(); inTerminal() })) }
+        window?.docFrame?.cover = Banner(cover: "Still running after \(t)"
+                                         + (quiet ? ", with no output so far.\nWaiting for input? It gets none here." : "."), choices)
+    }
+
+    private func uncover() {
+        clock?.timer.invalidate()
+        clock = nil
+        window?.docFrame?.cover = nil
+        window?.makeFirstResponder(tv)   // ⌘F, ⌘A, the arrows: the text's
+    }
+
+    /// A report over and shown: ↩ closes it. What it left running in the background isn't its run any more: closing
+    /// leaves that alone (`gone` once the run is over).
+    private var closable: Bool { reports && !alive && window?.docFrame?.cover == nil }
+
     /// Embedded: its text, taken out of the window for a panel to show.
     var text: NSScrollView? { window?.docFrame?.scroll }
     private var embedded = false
@@ -396,11 +469,18 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
                     self.window?.docFrame?.actions = [("✨ Explain", { @MainActor [weak self] in self?.explain(command, on: server) })]
                 }
             }
+            if self.reports { self.uncover(); self.gone = true }
             onExit(self.status)
             self.awaitsReport = false
             Self.stopping.removeAll { $0 === self }   // kept till here when it outlived its SIGKILL's 2 s (`windowWillClose`)
         }
-        do { try process.run() } catch { append(Data("\(error.localizedDescription)\n".utf8), true, in: tv) }
+        do { try process.run() } catch {   // its folder gone: said, and over — no pipe was handed on, so ours end them
+            append(Data("\(error.localizedDescription)\n".utf8), true, in: tv)
+            try? out.fileHandleForWriting.close()
+            try? err.fileHandleForWriting.close()
+            status = 127
+            ended()
+        }
     }
 
     private init(out: String, errors: String, status: Int32, ok: Bool) {   // the title names the place already
@@ -471,7 +551,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
     static func keys(of window: NSWindow?) -> [AppDelegate.KeyRow]? {
         open.first { $0.window === window && window != nil }.map { o in
             let running = !o.stopAsked && o.alive
-            return [AppDelegate.KeyRow(section: "Output", title: running ? "Stop" : "Close", key: "⎋") { o.cancelOperation(nil) }]
+            return [AppDelegate.KeyRow(section: "Output", title: running ? "Stop" : "Close", key: o.closable ? "↩" : "⎋") { o.cancelOperation(nil) }]
                 + (o.again == nil || running ? [] : [AppDelegate.KeyRow(section: "Output", title: "Run Again", key: "⌘R") { o.runAgain() }])
                 + [AppDelegate.KeyRow(section: "Output", title: "Copy", key: "⌘C") { o.copyAll() },
                    AppDelegate.KeyRow(section: "Output", title: "Save…", key: "⌘S") { o.save() }]
@@ -549,6 +629,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
             guard let self else { return false }
             switch Shortcut(event: e) {
             case Shortcut("cmd+r") where again != nil: runAgain()
+            case Shortcut("return") where closable: window?.performClose(nil)
             case Shortcut("cmd+c") where tv?.selectedRange().length == 0: copyAll()
             case Shortcut("cmd+s"): save()
             case Shortcut("f2") where !receivers.isEmpty: sendTo()
@@ -686,6 +767,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
     override func cancelOperation(_ sender: Any?) {
         if !stopAsked, stop() {
             stopAsked = true
+            if reports { uncover() }   // what it said so far, while it stops
             window?.docFrame?.text = "stopping…"
             window?.docFrame?.showKeys()
         } else {
@@ -722,6 +804,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         Self.open.removeAll { $0 === self }
+        clock?.timer.invalidate()
         guard stop() else { return }
         Self.stopping.append(self)
         // A command's window stays till its report has run, though: `onExit` may have cleaning up to do.

@@ -63,6 +63,8 @@ extension ServerLockTests {
             let run = try #require(m.items.first { $0.title == "Run On" }), alt = try #require(m.items.first { $0.title == "Run With Arguments On" })
             #expect(titles.firstIndex(of: "Run On") == titles.firstIndex(of: "Open in Terminal")! + 2 && m.items[titles.firstIndex(of: "Run On")! - 1].isSeparatorItem)
             #expect(!run.isAlternate && alt.isAlternate && alt.keyEquivalentModifierMask == .option && alt.keyEquivalent == run.keyEquivalent, "\(name): ⌥ swaps them")
+            let report = try #require(m.items.first { $0.title == "Report On" })
+            #expect(m.items.firstIndex(of: report) == m.items.firstIndex(of: alt)! + 1 && !report.isAlternate && opened(report).map(\.title) == opened(run).map(\.title))
             let rows = opened(run), alts = opened(alt)
             #expect(rows.count >= 3 && rows[0].title == "This Mac" && rows[0].action != nil && rows[0].badge?.stringValue == "here" && rows[1].isSeparatorItem)
             let web = try #require(rows.first { $0.title.hasSuffix("web-01") })
@@ -76,14 +78,14 @@ extension ServerLockTests {
         let mac = opened(try #require(menu("macprog").items.first { $0.title == "Run On" }))
         #expect(mac[0].action != nil && mac.dropFirst(2).allSatisfy { $0.action == nil && $0.badge?.stringValue == "Mac program" }, "a Mac program: on no server")
         for name in ["notes.txt", "photo.jpg", "sub"] {
-            #expect(!menu(name).items.contains { $0.title.hasPrefix("Run ") }, "\(name)")
+            #expect(!menu(name).items.contains { $0.title.hasPrefix("Run ") || $0.title.hasPrefix("Report ") }, "\(name)")
         }
         panel.moveCursor(toName: "tool")
         #expect(panel.setMarks(["tool", "s.sh"]) == 2)
         let m = NSMenu()
         panel.fillMenu(m, row: panel.table.selectedRow)
-        let off = m.items.filter { $0.title.hasPrefix("Run ") }
-        #expect(off.count == 2 && off.allSatisfy { $0.submenu == nil && $0.action == nil && $0.badge?.stringValue == "one file at a time" })
+        let off = m.items.filter { $0.title.hasPrefix("Run ") || $0.title == "Report On" }
+        #expect(off.count == 3 && off.allSatisfy { $0.submenu == nil && $0.action == nil && $0.badge?.stringValue == "one file at a time" })
         panel.unmarkAll()
         // The palette's: on the cursor's file; nothing for what doesn't run.
         for (name, said) in [("notes.txt", "“notes.txt” isn't a program or a script"), ("sub", "Only a file runs")] {
@@ -209,7 +211,7 @@ extension ServerLockTests {
         func mode(_ p: String) -> Int? { (try? fm.attributesOfItem(atPath: p)[.posixPermissions]) as? Int }
 
         // A server's file to This Mac: copied, owner-only, run from its folder in a new shell.
-        await a.runCopy(.init(target: server, path: src + "/tool", run: me, size: Int64(script.count)), on: nil, typed: false)
+        await a.runCopy(.init(target: server, path: src + "/tool", run: me, size: Int64(script.count)), on: nil, .run)
         let made = try #require(folders(dir + "/mac").first)
         #expect(folders(dir + "/mac").count == 1 && mode(dir + "/mac") == 0o700 && mode(made) == 0o700 && mode(made + "/tool") == 0o700 && mode(src + "/tool") == 0o755)
         let shell = try #require(a.terminal.current)
@@ -220,7 +222,7 @@ extension ServerLockTests {
         // A Linux program to This Mac: its copy goes again, nothing typed.
         await until("at its prompt") { shell.isAtPrompt }
         let n = typed.count
-        await a.runCopy(.init(target: server, path: src + "/lx", run: me, size: 8), on: nil, typed: false)
+        await a.runCopy(.init(target: server, path: src + "/lx", run: me, size: 8), on: nil, .run)
         #expect(folders(dir + "/mac").count == 1 && typed.count == n && a.active.statusText == "“lx” is a Linux program: run it on a server — the copy is gone")
 
         // This Mac's file to a production server: one question, ↩ = Cancel — no folder, no copy.
@@ -231,12 +233,12 @@ extension ServerLockTests {
         AppDelegate.answering = { q, buttons, safe in asked.append(q); #expect(safe == buttons.count - 1, "↩ is Cancel"); return safe ?? buttons.count - 1 }   // ↩
         let mine = RunPlace(target: nil, path: src + "/tool", run: me, size: Int64(script.count))
         // A name the terminal won't take: refused before anything is asked or copied.
-        await a.runCopy(.init(target: nil, path: src + "/a\u{1b}b", run: me, size: 1), on: server, typed: false)
+        await a.runCopy(.init(target: nil, path: src + "/a\u{1b}b", run: me, size: 1), on: server, .run)
         #expect(asked.isEmpty && folders(dir + "/there").isEmpty && a.active.statusText == TerminalText.Refusal.control.words)
-        await a.runCopy(mine, on: server, typed: false)
+        await a.runCopy(mine, on: server, .run)
         #expect(asked.count == 1 && asked[0].hasPrefix("Copy “tool” to ") && asked[0].hasSuffix(" and run it there?") && folders(dir + "/there").isEmpty)
         AppDelegate.answering = { q, _, _ in asked.append(q); return 0 }   // ⌘↩ Copy and Run
-        await a.runCopy(mine, on: server, typed: false)
+        await a.runCopy(mine, on: server, .run)
         let copy = try #require(folders(dir + "/there").first, "\(a.active.statusText)") + "/tool"
         #expect(asked.count == 2, "asked once for the copy and the run")
         #expect(mode(copy) == 0o700 && fm.contentsEqual(atPath: copy, andPath: src + "/tool"))
@@ -245,6 +247,86 @@ extension ServerLockTests {
         Config.flush()
         let logged = String(decoding: fm.contents(atPath: dir + "/audit.jsonl") ?? Data(), as: UTF8.self)
         #expect(logged.contains("\"action\":\"copy\"") && logged.contains("\"command\":\"./tool\""), "the copy and the run")
+    }
+
+    /// Report On: no terminal, stdin empty — a script that reads gets EOF, not a wait; the output under a cover till
+    /// it ends, then stdout and stderr (red) and how it ended; ↩ closes. Past its wait: Wait More (↩), Show Output,
+    /// Stop, and Run in Terminal while it said nothing; Stop ends it. On production: asked (↩ = Cancel: no window), its
+    /// log line with the exit status once over.
+    @Test func reportOnShowsTheOutputWhenItEnds() async throws {
+        _ = NSApplication.shared
+        let dir = try tempDir()
+        let a = AppDelegate()
+        a.window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        a.panels = [PanelViewController(tabs: [dir], index: 0, showHidden: false)]
+        a.panels.forEach { $0.loadViewIfNeeded() }
+        let wait = OutputWindow.reportWait, log = AuditLog.path
+        AuditLog.path = dir + "/audit.jsonl"
+        defer {
+            (OutputWindow.reportWait, AuditLog.path) = (wait, log)
+            (AppDelegate.answering, ServerLock.servers) = (nil, { [] })
+            NSApp.windows.filter { $0.title.hasPrefix("Report — ") }.forEach { $0.close() }
+            a.panels.forEach { $0.shutdown() }
+            try? FileManager.default.removeItem(atPath: dir)
+        }
+        func window(_ name: String) -> NSWindow? { NSApp.windows.first { $0.title == "Report — " + name && $0.isVisible } }
+        func text(_ w: NSWindow) -> String { (w.docFrame?.scroll.documentView as? NSTextView)?.string ?? "" }
+        try put(Data("#!/bin/sh\necho out; read x || echo \"no input\"; echo err >&2; exit 3\n".utf8), dir + "/r.sh", mode: 0o755)
+        let r = RunPlace(target: nil, path: dir + "/r.sh", run: RunFile(program: nil, interpreter: nil), size: 0)
+
+        #expect(await a.reportFile(r))
+        let w = try #require(window("r.sh"))
+        await until("over") { w.docFrame?.text.hasPrefix("exit 3") == true }
+        #expect(w.docFrame?.cover == nil && ["out\n", "no input\n", "err\n", "[exit 3]"].allSatisfy(text(w).contains), "\(text(w))")   // two pipes: in any order
+        let red = (w.docFrame?.scroll.documentView as? NSTextView)?.textStorage?.attribute(.foregroundColor, at: (text(w) as NSString).range(of: "err").location, effectiveRange: nil) as? NSColor
+        #expect(red == Palette.fail, "stderr in red")
+        #expect(OutputWindow.keys(of: w)?.first?.key == "↩")
+
+        // Past its wait: the choice; it said nothing yet, so Run in Terminal too. Wait More covers it again; Stop ends it.
+        OutputWindow.reportWait = 1.5
+        try put(Data("#!/bin/sh\nsleep 30\n".utf8), dir + "/slow", mode: 0o755)
+        OutputWindow.runReport("./slow", in: dir, on: nil, title: "Report — slow", again: { _ in false }, inTerminal: {}) { _ in }
+        let s = try #require(window("slow"))
+        #expect(s.docFrame?.cover != nil && s.docFrame?.cover is Banner == false, "running: a spinner and the time")
+        await until("asked") { s.docFrame?.cover is Banner }
+        let titles = { (s.docFrame?.cover?.subviews.first as? NSStackView)?.views.compactMap { ($0 as? NSButton)?.title } ?? [] }
+        #expect(titles() == ["Wait 1 Min More", "Show Output", "Stop", "Run in Terminal"])
+        let press = { (title: String) in
+            let b = (s.docFrame?.cover?.subviews.first as? NSStackView)?.views.compactMap { $0 as? NSButton }.first { $0.title == title }
+            (b?.target as? NSObject)?.perform(b?.action, with: b)
+        }
+        press("Wait 1 Min More")
+        #expect(s.docFrame?.cover != nil && !(s.docFrame?.cover is Banner))
+        await until("asked again") { s.docFrame?.cover is Banner }
+        press("Show Output")
+        #expect(s.docFrame?.cover == nil && OutputWindow.keys(of: s)?.first?.title == "Stop", "the output as it comes; still running")
+        s.windowController?.cancelOperation(nil)   // ⎋
+        await until("stopped") { s.docFrame?.text.hasPrefix("exit") == true }
+        #expect(s.docFrame?.cover == nil && OutputWindow.keys(of: s)?.first?.key == "↩")
+
+        // Its folder gone before it starts: said, and over — not a spinner for ever.
+        OutputWindow.runReport("./x", in: dir + "/gone", on: nil, title: "Report — gone", again: { _ in false }, inTerminal: {}) { _ in }
+        let g = try #require(window("gone"))
+        await until("over") { g.docFrame?.text.hasPrefix("exit 127") == true }
+        #expect(g.docFrame?.cover == nil)
+
+        // Production: asked, ↩ = Cancel — no window; Run — the log line, with how it ended.
+        let t = SFTPTarget(host: "pr24@dfm-pr24r.invalid")
+        var prod = SavedServer(address: "pr24@dfm-pr24r.invalid")!
+        prod.prod = true
+        ServerLock.servers = { [prod] }
+        var asked: [String] = []
+        AppDelegate.answering = { q, buttons, safe in asked.append(q); #expect(safe == buttons.count - 1, "↩ is Cancel"); return safe ?? buttons.count - 1 }
+        let there = RunPlace(target: t.asRoot(), path: "/srv/x.sh", run: RunFile(program: nil, interpreter: ["bash"]), size: 0)
+        #expect(await a.reportFile(there) == false && asked == ["Run “x.sh” on pr24@dfm-pr24r.invalid for a report?"] && window("x.sh") == nil)
+        AppDelegate.answering = { _, _, _ in 0 }
+        #expect(await a.reportFile(there))
+        let x = try #require(window("x.sh"))
+        await until("over") { x.docFrame?.text.hasPrefix("exit 255") == true }   // ssh can't reach it
+        await until("logged") { Config.flush(); return (FileManager.default.contents(atPath: dir + "/audit.jsonl").map { String(decoding: $0, as: UTF8.self) } ?? "").contains("\"exit\":255") }
+        let logged = String(decoding: FileManager.default.contents(atPath: dir + "/audit.jsonl") ?? Data(), as: UTF8.self).split(separator: "\n")
+        #expect(logged.count == 2 && logged.allSatisfy { $0.contains("\"command\":\"bash x.sh\"") && !$0.contains("\"root\"") }
+                && !logged[0].contains("\"exit\"") && logged[1].contains("\"exit\":255"), "as it starts, and how it ended: \(logged)")
     }
 
     /// Production's log gets the hash `toTerminal` is handed, taken only once the question passed; nowhere else asks it.
