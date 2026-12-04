@@ -1,0 +1,54 @@
+import Foundation
+
+/// Run On (task 24): whether a file is one to run, what its first bytes say it is, and the line that runs it in its
+/// folder. Never changes the file: one without its x bit runs through an interpreter, never after a `chmod`.
+public struct RunFile: Equatable, Sendable {
+    /// A compiled program, by its first bytes: an ELF one runs on Linux only, a Mach-O one on a Mac only.
+    public enum Program: Equatable, Sendable { case linux, mac }
+
+    public let program: Program?
+    /// The words before the name: nil — the file runs itself (`./name`); else its `#!` line's or its extension's interpreter.
+    public let interpreter: [String]?
+
+    /// How much of the file `of` looks at: as much of a `#!` line as Linux reads (BINPRM_BUF_SIZE), in one read.
+    public static let headSize = 256
+
+    /// A script's interpreter by its extension, for one without its x bit.
+    static let interpreters = ["sh": "bash", "bash": "bash", "zsh": "zsh", "py": "python3", "pl": "perl", "rb": "ruby", "js": "node", "php": "php"]
+
+    /// A plain file `name` with permission bits `mode` and first bytes `head` (nil: not read — a server's file, a network
+    /// volume's, one still in the cloud). nil: nothing to run. The x bit runs it as itself — unless its bytes were read
+    /// and name no program and no `#!` (every file on a FAT disk has the bit): then only a script's extension does, as
+    /// does a file without the bit, whose `#!` line, when read, names its interpreter.
+    public static func of(name: String, mode: UInt32, head: Data?) -> RunFile? {
+        let program = head.flatMap(program(of:)), shebang = head.flatMap(shebang(of:))
+        if mode & 0o111 != 0, head == nil || program != nil || shebang != nil { return RunFile(program: program, interpreter: nil) }
+        guard program == nil, let ext = interpreters[(name as NSString).pathExtension.lowercased()] else { return nil }
+        return RunFile(program: nil, interpreter: shebang ?? [ext])
+    }
+
+    /// The line that runs `name` in its folder: every word quoted (spaces, `$`, `;`, `'`, a leading `-`).
+    public func line(_ name: String) -> String {
+        guard let interpreter else { return ShellContext.quote("./" + name) }
+        return (interpreter.map(ShellContext.quote) + [ShellContext.quoteName(name)]).joined(separator: " ")
+    }
+
+    static func program(of head: Data) -> Program? {
+        guard head.count >= 4 else { return nil }
+        let magic = head.prefix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        if magic == 0x7f454c46 { return .linux }
+        return [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xcafebabf].contains(magic) ? .mac : nil
+    }
+
+    /// A `#!` line's interpreter and, as Linux passes it, the rest of the line as one word (`/usr/bin/env -S python3 -u`
+    /// → `/usr/bin/env`, `-S python3 -u`). nil: none, cut off by `headSize`, not UTF-8, or a control character in it.
+    static func shebang(of head: Data) -> [String]? {
+        guard head.starts(with: [0x23, 0x21]), let end = head.firstIndex(of: 0x0a),
+              var line = String(data: head[head.startIndex + 2..<end], encoding: .utf8) else { return nil }
+        if line.hasSuffix("\r") { line.removeLast() }
+        guard !line.unicodeScalars.contains(where: { $0.value < 0x20 && $0 != "\t" || (0x7f...0x9f).contains($0.value) }) else { return nil }
+        let words = line.trimmingCharacters(in: .whitespaces).split(maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        return words.first.map { [$0] + words.dropFirst().filter { !$0.isEmpty } }
+    }
+}
