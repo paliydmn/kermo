@@ -438,6 +438,7 @@ struct ToolJob: Codable, Equatable {
                     Self.at = Date()
                     guard let app = NSApp.delegate as? AppDelegate else { return }
                     if info["server"] != nil { return app.tools.monitor.clicked(action, info, at: came) }
+                    if let id = info["report"].flatMap(UUID.init(uuidString:)) { return app.reports.show(id) }   // Show Report
                     app.bringBack(app.window)
                     if app.ops?.activityShown != true { app.ops?.showActivity(entry: nil) }
                 }

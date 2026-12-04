@@ -285,12 +285,12 @@ extension ServerLockTests {
         // Past its wait: the choice; it said nothing yet, so Run in Terminal too. Wait More covers it again; Stop ends it.
         OutputWindow.reportWait = 1.5
         try put(Data("#!/bin/sh\nsleep 30\n".utf8), dir + "/slow", mode: 0o755)
-        OutputWindow.runReport("./slow", in: dir, on: nil, title: "Report — slow", again: { _ in false }, inTerminal: {}) { _ in }
+        OutputWindow.runReport("./slow", in: dir, on: nil, title: "Report — slow", again: { _ in false }, inTerminal: {}) { _, _ in }
         let s = try #require(window("slow"))
         #expect(s.docFrame?.cover != nil && s.docFrame?.cover is Banner == false, "running: a spinner and the time")
         await until("asked") { s.docFrame?.cover is Banner }
         let titles = { (s.docFrame?.cover?.subviews.first as? NSStackView)?.views.compactMap { ($0 as? NSButton)?.title } ?? [] }
-        #expect(titles() == ["Wait 1 Min More", "Show Output", "Stop", "Run in Terminal"])
+        #expect(titles() == ["Wait 1 Min More", "Show Output", "In Activity", "Stop", "Run in Terminal"])
         let press = { (title: String) in
             let b = (s.docFrame?.cover?.subviews.first as? NSStackView)?.views.compactMap { $0 as? NSButton }.first { $0.title == title }
             (b?.target as? NSObject)?.perform(b?.action, with: b)
@@ -305,7 +305,7 @@ extension ServerLockTests {
         #expect(s.docFrame?.cover == nil && OutputWindow.keys(of: s)?.first?.key == "↩")
 
         // Its folder gone before it starts: said, and over — not a spinner for ever.
-        OutputWindow.runReport("./x", in: dir + "/gone", on: nil, title: "Report — gone", again: { _ in false }, inTerminal: {}) { _ in }
+        OutputWindow.runReport("./x", in: dir + "/gone", on: nil, title: "Report — gone", again: { _ in false }, inTerminal: {}) { _, _ in }
         let g = try #require(window("gone"))
         await until("over") { g.docFrame?.text.hasPrefix("exit 127") == true }
         #expect(g.docFrame?.cover == nil)

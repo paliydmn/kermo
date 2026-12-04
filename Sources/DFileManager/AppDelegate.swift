@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     var agents: AIAgents?   // outside agents over MCP: only while Settings ▸ AI allows them
     lazy var tools = ToolRunner(self)   // Tools: the library, what servers have, actions' runs
     var ops: OpsController!   // set once at launch (tests: their own)
+    /// Report On's runs and history (Activity shows them). Tests: one with a folder of their own.
+    lazy var reports = Reports(self)
     /// Move jobs an undo/redo started (across volumes): their own undo is registered already.
     var replayJobs: [FileJob] = []
     /// Synchronize's jobs not finished yet: the production log calls them "sync". Weak: one cancelled while queued never
@@ -165,6 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         ops.onRetry = { [unowned self] in retryFailed($0, $1) }
         ops.onShow = { [unowned self] in showItem(on: $0, in: $1, select: $2) }
         ops.toolJobs = tools.jobs   // a long job still running since the last launch: followed again once its server is connected
+        ops.reports = reports
         if ToolJobs.Notices.bundled {
             UNUserNotificationCenter.current().delegate = ToolJobs.clicks
             UNUserNotificationCenter.current().setNotificationCategories(ToolJobs.Notices.categories)
@@ -433,6 +436,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         lost += Config.unsaved.map { "Settings not saved: \($0)" }
         if let busy = Shell.busy { lost.append(busy) }
+        if let note = reports.quitNote { lost.append(note) }
         if let note = tunnels.quitNote() { lost.append(note) }
         for b in terminal.tabs.compactMap(\.busyWith) where !lost.contains(b) { lost.append(b) }   // two panes on one server: one line
         guard !lost.isEmpty else { return true }

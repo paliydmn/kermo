@@ -37,6 +37,7 @@ If a file there can't be written (a full disk, a home folder that's read-only), 
 | `frecency.json` | Sidebar Frequent and ⌘P | Kermo writes it |
 | `editor-recent.json` | The editor's recent files, for [Quick Open](viewer-editor.md#quick-open): paths only, a server's with its address | Kermo writes it |
 | `audit.jsonl` | The [production log](safety.md#production-log) | **Server ▸ Production Log** |
+| `reports/` | The last 50 [Report On](files.md#run-a-file) runs (`reports.json`) and each one's output, its last 256 KB (`<id>.txt`); owner-only | Activity: × and **Clear** delete them |
 | `saves.noindex/` | A file's old text while the editor [writes into it in place](viewer-editor.md#editor); a copy stays only if that save was cut short | Kermo writes it; delete what's left |
 | `history.noindex/` | [Versions of server files](server-files.md#file-history) | Kermo writes it |
 | `editor.noindex/` | The editor's tabs and [drafts](viewer-editor.md#drafts); `damaged/` keeps what couldn't be read | Kermo writes it |

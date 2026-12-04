@@ -2,9 +2,9 @@ import Foundation
 
 /// Run On (task 24): whether a file is one to run, what its first bytes say it is, and the line that runs it in its
 /// folder. Never changes the file: one without its x bit runs through an interpreter, never after a `chmod`.
-public struct RunFile: Equatable, Sendable {
+public struct RunFile: Equatable, Sendable, Codable {
     /// A compiled program, by its first bytes: an ELF one runs on Linux only, a Mach-O one on a Mac only.
-    public enum Program: Equatable, Sendable { case linux, mac }
+    public enum Program: String, Equatable, Sendable, Codable { case linux, mac }
 
     public let program: Program?
     /// The words before the name: nil — the file runs itself (`./name`); else its `#!` line's or its extension's interpreter.

@@ -22,6 +22,8 @@ final class OpsController {
     var onShow: (_ on: Endpoint, _ dir: String, _ select: String?) -> Void = { _, _, _ in }
     /// Tools' long jobs (§7.6): Activity's cards of theirs, and the ring and the Dock count them.
     var toolJobs: ToolJobs? { didSet { toolJobs?.ops = self } }
+    /// Report On's runs (task 24): their cards, and the ring and the Dock count them as long jobs.
+    var reports: Reports? { didSet { reports?.ops = self } }
     /// The toolbar's Activity button.
     let toolbarItem = NSToolbarItem(itemIdentifier: OpsController.toolbarID)
     static let toolbarID = NSToolbarItem.Identifier("activity")
@@ -34,6 +36,7 @@ final class OpsController {
     private let onFinished: (FileJob) -> Void
     /// What waits for a job to end (`enqueue`'s `then`): run once, as it finishes or is cancelled before it starts.
     private var waiting: [ObjectIdentifier: (FileJob) -> Void] = [:]
+    private var noRetry = Set<ObjectIdentifier>()
 
     /// `historyDir`: where activity.json is (nil: this run only — tests).
     init(window: NSWindow, historyDir: String? = nil, onFinished: @escaping (FileJob) -> Void) {
@@ -53,9 +56,11 @@ final class OpsController {
     }
 
     /// `then`: once it's over — done, failed, or cancelled before it started. `asking` false: a taken name and an
-    /// error get the job's own answers, not a sheet (the assistant's copy: nobody is at the question).
-    func enqueue(_ job: FileJob, title: String, asking: Bool = true, then: ((FileJob) -> Void)? = nil) {
+    /// error get the job's own answers, not a sheet (the assistant's copy: nobody is at the question). `retry` false:
+    /// its entry has no Retry Failed (a copy to run: its folder is gone once it failed).
+    func enqueue(_ job: FileJob, title: String, asking: Bool = true, retry: Bool = true, then: ((FileJob) -> Void)? = nil) {
         waiting[ObjectIdentifier(job)] = then
+        if !retry { noRetry.insert(ObjectIdentifier(job)) }
         let side = job.to, from = job.from, local = job.from == .local && job.to == .local   // not `job`: it holds these closures
         if asking {
             job.resolveConflict = { [weak self] c in
@@ -123,6 +128,7 @@ final class OpsController {
         let row = rows.first { $0.job === job }
         var entry = ActivityEntry(job, title: row?.title ?? "", started: row?.started ?? Date())
         if activity.isShown { entry.seen = true }
+        if noRetry.contains(ObjectIdentifier(job)) { entry.noRetry = true }
         remove(job)
         onFinished(job)
         waiting.removeValue(forKey: ObjectIdentifier(job))?(job)
@@ -134,6 +140,7 @@ final class OpsController {
 
     private func remove(_ job: FileJob) {
         job.onFinish = {}   // it held the job: every job ever run stayed in memory, its lists and errors with it
+        noRetry.remove(ObjectIdentifier(job))
         guard let i = rows.firstIndex(where: { $0.job === job }) else { return }
         rows.remove(at: i).view.removeFromSuperview()
         if rows.isEmpty {
@@ -223,6 +230,7 @@ final class OpsController {
         }
         history.markSeen()
         toolJobs?.markSeen()
+        reports?.markSeen()
         changed()
     }
 
@@ -232,18 +240,19 @@ final class OpsController {
             let p = r.job.progress
             if p.totalBytes > 0 { total = total.saturatingAdd(p.totalBytes); done = done.saturatingAdd(min(p.doneBytes, p.totalBytes)) }
         }
-        // The files' share and each long job's (one without progress counts as begun) make the ring.
-        let jobs = toolJobs?.jobs.filter(\.running) ?? []
+        // The files' share and each long job's (one without progress counts as begun, as a report does) make the ring.
+        let jobs = toolJobs?.jobs.filter(\.running) ?? [], reporting = reports?.running.count ?? 0
         let parts = (rows.isEmpty ? [] : [total > 0 ? Double(done) / Double(total) : 0]) + jobs.map { toolJobs?.state($0.id)?.fraction ?? 0 }
+            + Array(repeating: 0, count: reporting)
         let fraction = parts.isEmpty ? nil : parts.reduce(0, +) / Double(parts.count)
-        let errors = history.unseen + (toolJobs?.unseen ?? 0), count = rows.count + jobs.count
+        let errors = history.unseen + (toolJobs?.unseen ?? 0) + (reports?.unseen ?? 0), count = rows.count + jobs.count + reporting
         DockTile.show(fraction: fraction, errors: errors)
         let unseen = errors > 0
         let key = "\(fraction.map { Int($0 * 60) } ?? -1) \(count) \(unseen)"
         guard key != buttonKey else { return }
         buttonKey = key
         toolbarItem.image = Activity.image(fraction: fraction, count: count, alert: unseen)
-        let going = rows.filter { $0.job.progress.state != .queued }.count + jobs.count
+        let going = rows.filter { $0.job.progress.state != .queued }.count + jobs.count + reporting
         toolbarItem.toolTip = "Activity  ⌥⌘J — " + (count == 0 ? "nothing running" : "\(going) running, \(count - going) queued")
             + (unseen ? " · finished with errors" : "")
     }

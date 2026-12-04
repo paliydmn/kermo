@@ -293,25 +293,50 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
     }
 
     /// Report On (task 24): `command` run as `start` runs it — no terminal, stdin empty; on a server it ends with ssh
-    /// (`follow`) — its output under a cover till it ends: what runs and for how long, ⎋ to stop. After a minute: Wait
-    /// 1 Min More (↩), Show Output (from then on as it comes), Stop — and, when it said nothing yet, Run in Terminal
-    /// (`inTerminal`: waiting for input it never gets here?). Once over: the output, ↩ closes, ⌘R `again`.
-    static func runReport(_ command: String, in dir: String, on server: SFTPTarget?, title: String, again: @escaping @MainActor (NSWindow?) async -> Bool,
-                          inTerminal: @escaping @MainActor () -> Void, onExit: @escaping @MainActor (Int32) -> Void) {
-        let w = OutputWindow(command, dir, server, false, server != nil, nil, onExit)
+    /// (`follow`) — its output under a cover till it ends: where it runs and for how long, Stop (⎋), In Activity. After
+    /// a minute: Wait 1 Min More (↩), Show Output (from then on as it comes), In Activity, Stop — and, when it said
+    /// nothing yet, Run in Terminal (`inTerminal`: waiting for input it never gets here?). Once over: the output, ↩
+    /// closes, ⌘R `again`. In Activity — or closing the window — hides it and it runs on (Activity's card, `id`); only
+    /// Stop stops it. `ended`: once over, the window still there to read (`reportOutput`, `lastLine`, `stopped`); one
+    /// over while hidden closes then.
+    @discardableResult
+    static func runReport(_ command: String, in dir: String, on server: SFTPTarget?, title: String, id: UUID = UUID(),
+                          again: @escaping @MainActor (NSWindow?) async -> Bool, inTerminal: @escaping @MainActor () -> Void,
+                          ended: @escaping @MainActor (OutputWindow, Int32) -> Void) -> OutputWindow {
+        weak var me: OutputWindow?
+        let w = OutputWindow(command, dir, server, false, server != nil, nil) { status in me.map { ended($0, status) } }
+        me = w
         w.target = server?.asUser
         w.window?.title = title.bidiVisible
-        (w.again, w.inTerminal, w.reports) = (again, inTerminal, true)
+        (w.again, w.inTerminal, w.reports, w.reportID) = (again, inTerminal, true, id)
         w.waitTill = w.started.addingTimeInterval(Self.reportWait)
         w.coverRunning()
         open.append(w)
         w.showWindow(nil)
         w.window?.listInWindowsMenu()
+        return w
     }
     /// How long a report waits before asking. Tests: less.
     static var reportWait: TimeInterval = 60
 
     private var reports = false, waitTill = Date(), inTerminal: (@MainActor () -> Void)?
+    private(set) var reportID: UUID?
+    /// A report's window — running (maybe hidden) or still open.
+    static func report(_ id: UUID) -> OutputWindow? { open.first { $0.reportID == id } }
+    /// Stopped by the user (⎋, Stop, closed after a Stop): not an exit of its own.
+    var stopped: Bool { stopAsked }
+    /// Where the report's own text ends — before the "[exit N]" its end adds. nil: all of it.
+    private var bodyLength: Int?
+
+    /// In Activity — and closing a running report's window: hidden, it runs on (`close()` still stops it).
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard reports, alive, !stopAsked else { return true }
+        sender.orderOut(nil)
+        Self.app()?.ops?.changed()
+        Self.app()?.tools.jobs.askToNotify()   // its end may come while Kermo isn't in front
+        return false
+    }
+    private var inActivity: (String, @MainActor () -> Void) { ("In Activity", { [weak self] in self?.window?.performClose(nil) }) }
     /// The running cover's words and their clock.
     private var clock: (label: NSTextField, timer: Timer)?
 
@@ -322,7 +347,8 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
         let label = NSTextField(labelWithString: "")
         label.alignment = .center
         label.textColor = .secondaryLabelColor
-        let column = NSStackView(views: [spin, label]), view = NSView()
+        let buttons = NSStackView(views: [Activity.button("Stop") { [weak self] in self?.cancelOperation(nil) }, Activity.button(inActivity.0, inActivity.1)])
+        let column = NSStackView(views: [spin, label, buttons]), view = NSView()
         column.orientation = .vertical
         column.spacing = 12
         column.translatesAutoresizingMaskIntoConstraints = false
@@ -337,7 +363,9 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
 
     private func tick() {
         guard let clock else { return }
-        clock.label.stringValue = "Running · \(Activity.duration(Date().timeIntervalSince(started)))\nIts output shows here when it ends. ⎋ stops it."
+        let place = target.map { SavedServer.name(for: $0) } ?? "This Mac"
+        clock.label.stringValue = "Running on \(place) · \(Activity.duration(Date().timeIntervalSince(started)))\n"
+            + "Its output shows here when it ends. In Activity — or closing the window — keeps it running; ⎋ stops it."
         if Date() >= waitTill, !stopAsked { askToWait() }
     }
 
@@ -348,6 +376,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
         var choices: [(String, @MainActor () -> Void)] = [
             ("Wait 1 Min More", { [weak self] in self?.waitTill = Date().addingTimeInterval(Self.reportWait); self?.coverRunning() }),
             ("Show Output", { [weak self] in self?.uncover() }),
+            inActivity,
             ("Stop", { [weak self] in self?.cancelOperation(nil) })]
         if quiet, let inTerminal { choices.append(("Run in Terminal", { [weak self] in self?.window?.close(); inTerminal() })) }
         window?.docFrame?.cover = Banner(cover: "Still running after \(t)"
@@ -359,6 +388,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
         clock = nil
         window?.docFrame?.cover = nil
         window?.makeFirstResponder(tv)   // ⌘F, ⌘A, the arrows: the text's
+        if reports, !gone { window?.docFrame?.actions = stopAsked ? [] : [inActivity] }   // its output as it comes
     }
 
     /// A report over and shown: ↩ closes it. What it left running in the background isn't its run any more: closing
@@ -458,6 +488,10 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
             let secs = String(format: "%.1fs", Date().timeIntervalSince(self.started))
             self.window?.docFrame?.text = "exit \(self.status) · \(secs)" + (self.trimmed ? " · only the last 4 MB kept" : "")
             self.window?.docFrame?.showKeys()
+            if self.reports {
+                self.bodyLength = tv.textStorage?.length
+                self.window?.docFrame?.actions = []
+            }
             if diff {
                 // diff exits 1 when files differ — that's the normal case, not an error.
                 Self.colorizeDiff(tv)
@@ -469,8 +503,9 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
                     self.window?.docFrame?.actions = [("✨ Explain", { @MainActor [weak self] in self?.explain(command, on: server) })]
                 }
             }
-            if self.reports { self.uncover(); self.gone = true }
+            if self.reports { self.gone = true; self.uncover() }
             onExit(self.status)
+            if self.reports, self.window?.isVisible != true { self.window?.close() }   // hidden: Activity has it now
             self.awaitsReport = false
             Self.stopping.removeAll { $0 === self }   // kept till here when it outlived its SIGKILL's 2 s (`windowWillClose`)
         }
@@ -683,6 +718,46 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
         kept(in: tv)
     }
 
+    /// A report's output for its history: at most `limit` bytes of its end — stderr's (red) wrapped in ANSI red, as `add`
+    /// shows it again — and whether its start is cut (here or by the window's own `limit`). Not its "[exit N]".
+    func reportOutput(_ limit: Int) -> (text: Data, cut: Bool) {
+        guard let s = tv?.textStorage else { return (Data(), false) }
+        let ns = s.string as NSString
+        var runs: [(text: String, red: Bool)] = []
+        s.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: min(bodyLength ?? s.length, s.length))) { v, r, _ in
+            let red = v as? NSColor == Palette.fail, t = ns.substring(with: r)
+            if let l = runs.last, l.red == red { runs[runs.count - 1].text += t } else { runs.append((t, red)) }
+        }
+        var out: [String] = [], room = limit, cut = trimmed
+        for run in runs.reversed() {
+            var bytes = Substring(run.text).utf8[...]
+            let wrap = run.red ? 10 : 0   // "\e[31m" "\e[39m"
+            if bytes.count + wrap > room {
+                bytes = bytes.suffix(max(0, room - wrap))
+                while let b = bytes.first, b & 0xC0 == 0x80 { bytes = bytes.dropFirst() }   // not half a character
+                cut = true
+            }
+            let t = String(decoding: bytes, as: UTF8.self)
+            if !t.isEmpty { out.append(run.red ? "\u{1B}[31m" + t + "\u{1B}[39m" : t) }
+            room -= bytes.count + wrap
+            if cut { break }
+        }
+        return (Data(out.reversed().joined().utf8), cut)
+    }
+
+    /// Its last line that isn't empty (300 characters at most) and whether it's stderr's — not its "[exit N]".
+    var lastLine: (text: String, error: Bool)? {
+        guard let s = tv?.textStorage else { return nil }
+        let ns = s.string as NSString
+        var end = min(bodyLength ?? ns.length, ns.length)
+        while end > 0, [10, 13].contains(ns.character(at: end - 1)) { end -= 1 }
+        guard end > 0 else { return nil }
+        let nl = ns.rangeOfCharacter(from: .newlines, options: .backwards, range: NSRange(location: 0, length: end))
+        let start = nl.location == NSNotFound ? 0 : NSMaxRange(nl)
+        let red = s.attribute(.foregroundColor, at: start, effectiveRange: nil) as? NSColor == Palette.fail
+        return (ns.substring(with: NSRange(location: start, length: min(end - start, 300))), red)
+    }
+
     /// What the window keeps (UTF-16 units): the oldest lines go — a `tail -f` left for a day would grow without end.
     static let limit = 4 << 20
     private var trimmed = false
@@ -767,7 +842,10 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
     override func cancelOperation(_ sender: Any?) {
         if !stopAsked, stop() {
             stopAsked = true
-            if reports { uncover() }   // what it said so far, while it stops
+            if reports {   // what it said so far, while it stops; hidden, no close would follow with its SIGKILL
+                uncover()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in MainActor.assumeIsolated { self?.forceKill() } }
+            }
             window?.docFrame?.text = "stopping…"
             window?.docFrame?.showKeys()
         } else {
@@ -806,6 +884,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
         Self.open.removeAll { $0 === self }
         clock?.timer.invalidate()
         guard stop() else { return }
+        stopAsked = true
         Self.stopping.append(self)
         // A command's window stays till its report has run, though: `onExit` may have cleaning up to do.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in MainActor.assumeIsolated { forceKill(); if !awaitsReport { Self.stopping.removeAll { $0 === self } } } }
@@ -820,7 +899,7 @@ final class OutputWindow: NSWindowController, NSWindowDelegate {
 
     /// For the quit confirmation: how many windows' commands quitting would end (a `cat parts > target` stops part way).
     static var busy: String? {
-        let n = open.filter { $0.alive && !$0.embedded }.count
+        let n = open.filter { $0.alive && !$0.embedded && !$0.reports }.count   // a report's: Reports' line
         return n > 0 ? "\(n) command\(n == 1 ? "" : "s") running in an output window (a split or combine stops part way)" : nil
     }
 }
