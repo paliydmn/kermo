@@ -7,7 +7,7 @@ import Testing
 @Test func runFileKindAndInterpreter() {
     let elf = Data([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]), macho = Data([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1]), text = Data("echo hi\n".utf8)
     // The x bit runs it as itself; its bytes say what it is.
-    #expect(RunFile.of(name: "alta", mode: 0o755, head: elf) == RunFile(program: .linux, interpreter: nil))
+    #expect(RunFile.of(name: "netprobe", mode: 0o755, head: elf) == RunFile(program: .linux, interpreter: nil))
     #expect(RunFile.of(name: "tool", mode: 0o700, head: macho) == RunFile(program: .mac, interpreter: nil))
     #expect(RunFile.of(name: "fat", mode: 0o100, head: Data([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2]))?.program == .mac)
     #expect(RunFile.of(name: "s", mode: 0o744, head: Data("#!/bin/sh\necho\n".utf8)) == RunFile(program: nil, interpreter: nil))
@@ -22,7 +22,7 @@ import Testing
     }
     #expect(RunFile.of(name: "notes.txt", mode: 0o644, head: text) == nil)
     #expect(RunFile.of(name: "deploy", mode: 0o644, head: Data("#!/bin/bash\n".utf8)) == nil, "a #! alone, as a server's file would be")
-    #expect(RunFile.of(name: "alta.sh", mode: 0o644, head: elf) == nil, "a program without its bit can't run")
+    #expect(RunFile.of(name: "probe.sh", mode: 0o644, head: elf) == nil, "a program without its bit can't run")
     #expect(RunFile.of(name: "b.py", mode: 0o644, head: Data("#!/usr/bin/env python2\nprint 1\n".utf8))?.interpreter == ["/usr/bin/env", "python2"])
     #expect(RunFile.of(name: "c.py", mode: 0o600, head: Data("#!  /usr/bin/env -S python3 -u  \r\n".utf8))?.interpreter == ["/usr/bin/env", "-S python3 -u"], "the rest as one word, as Linux passes it")
     #expect(RunFile.of(name: "d.sh", mode: 0o644, head: Data("#!/bin/bash -e\n".utf8))?.interpreter == ["/bin/bash", "-e"])
@@ -42,7 +42,7 @@ import Testing
 
 @Test func runFileLineQuotesEveryWord() {
     let me = RunFile(program: nil, interpreter: nil), sh = RunFile(program: nil, interpreter: ["bash"])
-    #expect(me.line("alta") == "./alta")
+    #expect(me.line("netprobe") == "./netprobe")
     #expect(me.line("a b.sh") == "'./a b.sh'")
     #expect(me.line("-rf") == "./-rf")
     #expect(sh.line("-x.sh") == "bash ./-x.sh", "not read as the interpreter's options")

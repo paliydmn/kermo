@@ -27,7 +27,7 @@ extension ServerLockTests {
         PanelViewController.runItems = { app.runItems($1, in: $0) }
         defer { PanelViewController.runItems = hook; try? FileManager.default.removeItem(atPath: d) }
         try put(script, d + "/tool", mode: 0o755)
-        try put(Data([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]), d + "/alta", mode: 0o755)
+        try put(Data([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]), d + "/netprobe", mode: 0o755)
         try put(Data("echo\n".utf8), d + "/s.sh", mode: 0o644)
         try put(Data("x\n".utf8), d + "/notes.txt", mode: 0o644)
         try put(Data([0xff, 0xd8, 0xff, 0xe0]), d + "/photo.jpg", mode: 0o777)
@@ -54,7 +54,7 @@ extension ServerLockTests {
             #expect(run.submenu?.items.count == 1 && here.title == "This Mac" && here.action != nil && here.badge?.stringValue == "here")
             #expect(alt.submenu?.items.map(\.isSectionHeader) == [true, false] && alt.submenu?.items.last?.title == "This Mac")
         }
-        let linux = try #require(menu("alta").items.first { $0.title == "Run On" }?.submenu?.items.first)
+        let linux = try #require(menu("netprobe").items.first { $0.title == "Run On" }?.submenu?.items.first)
         #expect(linux.title == "This Mac" && linux.action == nil && linux.badge?.stringValue == "Linux program", "a Linux program: not here")
         for name in ["notes.txt", "photo.jpg", "sub"] {
             #expect(!menu(name).items.contains { $0.title.hasPrefix("Run ") }, "\(name)")
