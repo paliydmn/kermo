@@ -330,6 +330,7 @@ extension AppDelegate {
         },
         cmd("file.terminal", "Open in Terminal", ["cmd+opt+t"], menu: "File", group: 6, aliases: "shell console") { $0.openTerminal() },
         cmd("file.runOn", "Run File On…", [], menu: "File", group: 6, aliases: "run execute script program launch start") { $0.runFileOn() },
+        cmd("file.reportOn", "Report File On…", [], menu: "File", group: 6, aliases: "run output result script program") { $0.runFileOn(.report) },
         cmd("file.symlink", "Create Symbolic Link…", ["cmd+opt+l"], menu: "File/Links", group: 3, short: "Symbolic Link", aliases: "link ln") { $0.linkDialog(hard: false) },
         cmd("file.hardlink", "Create Hard Link…", [], menu: "File/Links", group: 3) { $0.linkDialog(hard: true) },
         cmd("file.attrs", "Permissions & Owner…", ["cmd+opt+a"], menu: "File", group: 1, short: "Permissions", aliases: "chmod chown chgrp mode rwx owner group permissions") {

@@ -20,6 +20,9 @@ extension AppDelegate {
         let target: SFTPTarget?, title: String, here: Bool, off: String?
     }
 
+    /// How Run On ▸ runs it: in the terminal, typed there for arguments (⌥), or for a Report (no terminal).
+    enum RunHow { case run, typed, report }
+
     /// Where copies to run go: a folder each (`RunFile.folderCommand`) under this Mac's caches, and a server's
     /// `~/.cache/kermo/run` (a shell word). Tests: folders of their own.
     static var runCopies = (NSSearchPathForDirectoriesInDomains(.cachesDirectory, .userDomainMask, true)[0] as NSString)
@@ -49,23 +52,25 @@ extension AppDelegate {
         }
     }
 
-    /// The context menu's Run On ▸ and its ⌥ twin for the row of `row`: on the one marked file or the cursor's; with
-    /// several marked, there but off. Its machines are listed as it opens. Nothing for a file that doesn't run.
+    /// The context menu's Run On ▸, its ⌥ twin and Report On ▸ for the row of `row`: on the one marked file or the
+    /// cursor's; with several marked, there but off. Their machines are listed as they open. Nothing for a file that
+    /// doesn't run.
     func runItems(_ row: FileItem, in p: PanelViewController) -> [NSMenuItem] {
         let marked = p.selectedItems
         guard let place = runPlace(marked.count == 1 ? marked[0] : row, in: p) else { return [] }
-        return [false, true].map { typed in
-            let it = NSMenuItem(title: typed ? "Run With Arguments On" : "Run On", action: nil, keyEquivalent: "")
-            if typed { (it.isAlternate, it.keyEquivalentModifierMask) = (true, .option) }
+        return [RunHow.run, .typed, .report].map { how in
+            let title = switch how { case .run: "Run On"; case .typed: "Run With Arguments On"; case .report: "Report On" }
+            let it = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            if how == .typed { (it.isAlternate, it.keyEquivalentModifierMask) = (true, .option) }
             guard marked.count == 1 else {   // off: no submenu, no action
                 it.badge = NSMenuItemBadge(string: "one file at a time")
                 return it
             }
             let menu = LiveMenu(title: it.title) { [unowned self] in
-                let items = runMachines(place).map { machineItem($0, place, typed: typed) }
+                let items = runMachines(place).map { machineItem($0, place, how) }
                 return items.count > 1 ? [items[0], .separator()] + items.dropFirst() : items
             }
-            if typed {
+            if how == .typed {
                 let header = NSMenuItem.sectionHeader(title: "Waits in the terminal: add arguments, ↩")
                 menu.addItem(header)
                 menu.fixed = [header]
@@ -76,8 +81,8 @@ extension AppDelegate {
     }
 
     /// A row of Run On ▸: the machine's name with its chips, and here / what goes there / why not.
-    private func machineItem(_ m: RunMachine, _ f: RunPlace, typed: Bool) -> NSMenuItem {
-        let it = MenuAction.item(m.title) { [unowned self] in Task { await runOn(f, m, typed: typed) } }
+    private func machineItem(_ m: RunMachine, _ f: RunPlace, _ how: RunHow) -> NSMenuItem {
+        let it = MenuAction.item(m.title) { [unowned self] in Task { await runOn(f, m, how) } }
         if let t = m.target, case let chips = Chip.of(t, root: false), let last = chips.last {
             let title = NSMutableAttributedString()
             chips.dropLast().forEach { title.append($0.menuTitle("")) }
@@ -94,8 +99,9 @@ extension AppDelegate {
         return it
     }
 
-    func runOn(_ f: RunPlace, _ m: RunMachine, typed: Bool) async {
-        if m.here { await runFile(f, typed: typed) } else { await runCopy(f, on: m.target, typed: typed) }
+    func runOn(_ f: RunPlace, _ m: RunMachine, _ how: RunHow) async {
+        guard m.here else { return await runCopy(f, on: m.target, how) }
+        if how == .report { await reportFile(f) } else { await runFile(f, typed: how == .typed) }
     }
 
     /// Runs `f` on its machine in its folder: Execute in Terminal's way (`toTerminal`), each time a fresh owner — no
@@ -122,12 +128,49 @@ extension AppDelegate {
         return false
     }
 
+    /// Report On: `f` run on its machine in its folder without a terminal (`OutputWindow.report`): its output in a window
+    /// of its own, stdin empty. Touch ID for a locked server; production asks every time (↩ = Cancel; `asked`: the copy's
+    /// question was it) and its log gets the line with the exit status and the file's SHA-256, once it's over. A server's
+    /// runs as its user, never root; closing the window or ⎋ stops it there too. True: it started.
+    @discardableResult
+    func reportFile(_ f: RunPlace, asked: Bool = false) async -> Bool {
+        let p = active, line = f.run.line(f.name), user = f.target?.asUser, what = "“\(f.name.bidiVisible)”"
+        if let user {
+            let name = SavedServer.name(for: user)
+            switch await gate([user], to: "run \(what) on", on: window, question: {
+                guard !asked, SavedServer.isProd(user) else { return nil }
+                var c = Confirm("Run \(what) on \(name) for a report?", on: user, action: "Run")
+                c.runs = "On \(name) as its user" + (f.target!.sudo ? " — not root" : "") + ", without a terminal, in \(f.dir); its output in a window."
+                c.command = line
+                c.note = "Goes into the production log with the file's SHA-256 and how it ended."
+                return c
+            }) {
+            case .locked(let t):
+                NSSound.beep()
+                p.flash("\(t.host) stays locked", error: true)
+                return false
+            case .cancelled: return false
+            case .pass: break
+            }
+        }
+        let env = SSHAskpass.env
+        let sum = user != nil && SavedServer.isProd(user!) ? await Blocking.run(.userInitiated) {
+            SFTP.isConnected(user!) ? SSHCommand.sha256(user!, f.path, env: env, timeout: 10) : nil
+        } : nil
+        OutputWindow.report(line, in: f.dir, on: user, title: "Report — \(f.name)", again: { [unowned self] _ in await reportFile(f) },
+                            inTerminal: { [unowned self] in Task { await runFile(f, typed: false) } }) { status in
+            if let user { AuditLog.write(user, "command", paths: [f.path], command: line, exit: status, sha256: sum) }
+        }
+        return true
+    }
+
     /// Runs `f` on another machine (`dest` nil: this Mac): Touch ID for a locked one of the two, production's one
     /// question for the copy and the run, then the copy — through the transfer queue (Activity), into a folder of its
     /// own there (`runFolder`), owner-only (`chmod 700` on the copy; the file itself is never touched) — and the run
     /// from it, by the line the question showed. A copy that didn't finish, a program that can't run there, a run that
     /// didn't start: nothing runs and the copy's folder goes.
-    func runCopy(_ f: RunPlace, on dest: SFTPTarget?, typed: Bool) async {
+    func runCopy(_ f: RunPlace, on dest: SFTPTarget?, _ how: RunHow) async {
+        let typed = how == .typed
         let p = active, to = dest.map { SavedServer.name(for: $0) } ?? "This Mac", what = "“\(f.name.bidiVisible)”"
         let refuse = { (why: String) in
             NSSound.beep()
@@ -138,7 +181,8 @@ extension AppDelegate {
         switch await gate([f.target, dest].compactMap { $0 }, to: "run \(what) from a copy, with", on: window, question: {
             guard let dest, SavedServer.isProd(dest) else { return nil }
             var c = Confirm(typed ? "Copy \(what) to \(to)?" : "Copy \(what) to \(to) and run it there?", on: dest, action: typed ? "Copy" : "Copy and Run")
-            c.runs = "Into a folder of its own in ~/.cache/kermo/run on \(to), then " + (typed ? "typed in a new SSH tab there, for your ↩." : "run in a new SSH tab there, as its user.")
+            c.runs = "Into a folder of its own in ~/.cache/kermo/run on \(to), then " + (typed ? "typed in a new SSH tab there, for your ↩."
+                : how == .report ? "run there as its user, without a terminal: its output in a window." : "run in a new SSH tab there, as its user.")
             c.command = f.run.line(f.name)
             if !typed { c.note = "Goes into the production log with the file's SHA-256." }
             return c
@@ -176,7 +220,8 @@ extension AppDelegate {
                           : made??.program == .linux ? "\(what) is a Linux program: run it on a server — the copy is gone"
                           : "\(what) isn't a program or a script — nothing run, the copy is gone")
         }
-        if await !runFile(RunPlace(target: dest, path: copy, run: run, size: f.size), typed: typed, asked: true) { await drop() }
+        let there = RunPlace(target: dest, path: copy, run: run, size: f.size)
+        if how == .report ? await !reportFile(there, asked: true) : await !runFile(there, typed: typed, asked: true) { await drop() }
     }
 
     /// A copy's own folder on `dest` (nil: this Mac) by `RunFile.folderCommand` — on a server after the login (kept for
@@ -217,19 +262,19 @@ extension AppDelegate {
 
     /// Run File On… (File menu, ⇧⌘P): the active panel's marked file or the cursor's — where it is, if that's the one
     /// place it can run, else where it's picked.
-    func runFileOn() {
+    func runFileOn(_ how: RunHow = .run) {
         let p = active, marked = p.selectedItems
         let f = marked.count == 1 ? runPlace(marked[0], in: p) : nil
         let machines = f.map { runMachines($0).filter { $0.off == nil } } ?? []
         if let f, machines.count == 1, machines[0].here {   // a copy elsewhere: only where it's picked
-            Task { await runOn(f, machines[0], typed: false) }
+            Task { await runOn(f, machines[0], how) }
             return
         }
         if let f, !machines.isEmpty {
-            Picker.show(over: window, placeholder: "Run “\(f.name.bidiVisible)” on…", items: machines.map { m in
+            Picker.show(over: window, placeholder: (how == .report ? "Report on “" : "Run “") + f.name.bidiVisible + "” on…", items: machines.map { m in
                 Picker.Item(title: m.title, subtitle: m.here ? "here" : "a copy goes there · " + ByteCountFormatter.short(f.size),
                             badges: m.target.map { Chip.of($0, root: false).map(\.image) } ?? [], verb: "Run") { [unowned self] in
-                    Task { await runOn(f, m, typed: false) }
+                    Task { await runOn(f, m, how) }
                 }
             })
             return
