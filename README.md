@@ -1,6 +1,3 @@
-> [!WARNING]
-> **Updating from 2.0, 2.0.1 or 2.1 with Install and Relaunch?** If Kermo then stays open with no window, Force Quit it (⌥⌘Esc): the new version opens by itself. Fixed from 2.1.1 on.
-
 # Kermo
 
 A keyboard-first file manager and admin console for macOS: 2–4 panels, SFTP and SSH, a built-in terminal. Built with Swift and AppKit. *Kermo* is Ukrainian for "helm".
@@ -36,7 +33,7 @@ Kermo checks for a new version once a day and installs it with **Install and Rel
 ## What it does
 
 - **Panels, search and keys.** Two to four panels with tabs, a Places sidebar and a key bar that shows the shortcuts for the modifier you hold. One search (⇧⌘P) finds commands, servers, folders and files, and ⇥ goes into a server: its services, containers, ports and tunnels, and what you can do to each. Every command is in the menu bar too, and every option in Settings (⌘,). → [Panels, sidebar and search](docs/window.md), [Configuration](docs/configuration.md)
-- **Files.** Copy and move in a queue with progress, pause and undo, and an Activity list with Retry Failed; marking in Midnight Commander style; archives, batch rename, Finder tags. → [Files and folders](docs/files.md)
+- **Files.** Copy and move in a queue with progress, pause and undo, and an Activity list with Retry Failed; marking in Midnight Commander style; archives, batch rename, Finder tags. Run a program or a script from its menu on this Mac or any server — in the terminal, or as a report that runs on in Activity. → [Files and folders](docs/files.md), [Run a file](docs/files.md#run-a-file)
 - **Find and compare.** Search by name, content or Spotlight; compare and synchronize folders, also with a server; diff files. → [Search, compare and synchronize](docs/search-compare.md)
 - **View and edit.** A viewer for multi-gigabyte files with hex and `tail -f`; an editor with tabs, two panes, Compare side by side, Quick Open and a toolbar, that keeps what you type as a draft until you save it, across quits and crashes, and sends a line to the terminal with ⌃↩; a new document from any app with one shortcut. → [Viewer and editor](docs/viewer-editor.md)
 - **Git.** Status column, branch, diff, log, blame, stage; switch branches, commit and sync from the sidebar. → [Git](docs/git.md)
@@ -77,7 +74,7 @@ Mac function keys control media by default: ⌥ plus the digit does the same (�
 
 **Use Kermo**
 - [Panels, sidebar and search](docs/window.md): the window, the key bar, Places, search and going into a server, the menus.
-- [Files and folders](docs/files.md): copy, move, delete, undo, rename, archives, tags.
+- [Files and folders](docs/files.md): copy, move, delete, undo, rename, archives, tags, run a file.
 - [Search, compare and synchronize](docs/search-compare.md): filter, find, compare folders, diff.
 - [Viewer and editor](docs/viewer-editor.md): large files, hex, follow, syntax highlighting.
 - [Git](docs/git.md): status, diff, log, blame, stage, branches, commit, sync.
