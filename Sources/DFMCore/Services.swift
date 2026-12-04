@@ -324,10 +324,11 @@ extension SSHCommand {
     /// sshd sends it no signal, and one that prints nothing for hours would run on. ssh's stdin, held open here and
     /// never written, reaches a watcher there; once ssh is gone it's at its end, and the watcher stops the command. Not a
     /// newline on stderr each second, as folder sizes' du has: an output window would show those. In `sh`: the login
-    /// shell may be any. The exit status is the command's.
+    /// shell may be any. The exit status is the command's. Still running when ssh goes, it's stopped with what it
+    /// started (a script's `sleep`): the whole process group sshd gave this command; ended, nothing is.
     public static func endsWithSSH(_ command: String) -> String {
         // An `&` command reads /dev/null: the watcher gets ssh's stdin through fd 3, and its own output goes nowhere,
-        // so it never holds the channel open after the command's end.
-        "sh -c " + ShellContext.quote("exec 3<&0; " + command + " & p=$!; { cat <&3; kill $p; } >/dev/null 2>&1 & exec 3<&-; wait $p")
+        // so it never holds the channel open after the command's end. No job control without a tty: all one group.
+        "sh -c " + ShellContext.quote("exec 3<&0; " + command + " & p=$!; { cat <&3; kill $p && kill 0; } >/dev/null 2>&1 & exec 3<&-; wait $p")
     }
 }
