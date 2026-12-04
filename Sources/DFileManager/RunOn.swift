@@ -19,7 +19,8 @@ extension AppDelegate {
         guard item.kind == .file, p.archive == nil else { return nil }
         let target = p.remote?.target, path = ((p.remote?.dir ?? p.itemsDir) as NSString).appendingPathComponent(item.name)
         let name = (path as NSString).lastPathComponent
-        return RunFile.of(name: name, mode: item.mode, head: target == nil ? RunFile.head(path) : nil).map { RunPlace(target: target, path: path, run: $0) }
+        guard RunFile.mayRun(name: name, mode: item.mode) else { return nil }   // nothing read for the rest
+        return RunFile.of(name: name, mode: item.mode, head: target == nil && !item.isDataless ? RunFile.head(path) : nil).map { RunPlace(target: target, path: path, run: $0) }
     }
 
     /// The context menu's Run On ▸ and its ⌥ twin for the row of `row`: on the one marked file or the cursor's; with
@@ -66,8 +67,8 @@ extension AppDelegate {
     /// in the terminal, no ↩ — with a `cd` to the folder in front, as whichever tab takes it may be elsewhere.
     func runFile(_ f: RunPlace, typed: Bool) async {
         let p = active, line = f.run.line(f.name), env = SSHAskpass.env
-        // For production's log, as the user who runs it; 10 s at most — the line goes without it.
-        let sum = f.target.map { t in { await Blocking.run(.userInitiated) { SSHCommand.sha256(t.asUser, f.path, env: env, timeout: 10) } } }
+        // For production's log, as the user who runs it, over the connection that's there (no login for it); 10 s at most.
+        let sum = f.target.map { t in { await Blocking.run(.userInitiated) { SFTP.isConnected(t.asUser) ? SSHCommand.sha256(t.asUser, f.path, env: env, timeout: 10) : nil } } }
         let r = await toTerminal(typed ? "cd -- \(ShellContext.quote(f.dir)) && \(line) " : line, run: !typed, on: f.target, folder: f.dir,
                                  path: f.path, owner: NSObject(), askOn: window, say: { p.flash($0) }, file: f.name, sha256: sum)
         switch r {
@@ -93,6 +94,6 @@ extension AppDelegate {
                 : marked.count > 1 ? "One file at a time — nothing run"
                 : marked.isEmpty ? "No file to run"
                 : p.archive != nil ? "Nothing runs inside an archive"
-                : name + " isn't a program or a script: no x bit, no script extension", error: true)
+                : marked[0].kind != .file ? "Only a file runs" : name + " isn't a program or a script", error: true)
     }
 }

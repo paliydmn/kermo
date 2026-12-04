@@ -24,8 +24,9 @@ import Testing
     #expect(RunFile.of(name: "deploy", mode: 0o644, head: Data("#!/bin/bash\n".utf8)) == nil, "a #! alone, as a server's file would be")
     #expect(RunFile.of(name: "probe.sh", mode: 0o644, head: elf) == nil, "a program without its bit can't run")
     #expect(RunFile.of(name: "b.py", mode: 0o644, head: Data("#!/usr/bin/env python2\nprint 1\n".utf8))?.interpreter == ["/usr/bin/env", "python2"])
-    #expect(RunFile.of(name: "c.py", mode: 0o600, head: Data("#!  /usr/bin/env -S python3 -u  \r\n".utf8))?.interpreter == ["/usr/bin/env", "-S python3 -u"], "the rest as one word, as Linux passes it")
-    #expect(RunFile.of(name: "d.sh", mode: 0o644, head: Data("#!/bin/bash -e\n".utf8))?.interpreter == ["/bin/bash", "-e"])
+    #expect(RunFile.of(name: "c.py", mode: 0o600, head: Data("#!  /usr/bin/env python3 -u  \r\n".utf8))?.interpreter == ["/usr/bin/env", "python3", "-u"], "word by word, as macOS splits it")
+    #expect(RunFile.of(name: "d.sh", mode: 0o644, head: Data("#!/bin/bash -e\t-x\n".utf8))?.interpreter == ["/bin/bash", "-e", "-x"])
+    #expect(RunFile.mayRun(name: "a.PHP", mode: 0o600) && RunFile.mayRun(name: "x", mode: 0o001) && !RunFile.mayRun(name: "a.txt", mode: 0o644), "what's worth reading")
 }
 
 @Test func runFileShebangIsTakenOnlyWhole() {
@@ -77,11 +78,13 @@ import Testing
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir) == [name], "no x, no y: only the file ran")
 }
 
-/// Production's log hash of a server's file: hashed there, the one bytes give; nil for one that isn't there.
+/// Production's log hash of a server's file: hashed there, the one its bytes give (the hash matching is the quoting
+/// holding); nil for one that isn't there.
 @Test(.timeLimit(.minutes(1))) func sha256OfAServersFile() throws { try withTestSSHD { t, d, _ in
-    let path = d + "/a b$(touch x);'c.sh", data = Data("echo hi\n".utf8)
-    try data.write(to: URL(fileURLWithPath: path))
-    #expect(SSHCommand.sha256(t, path, timeout: 20) == ToolCatalog.sum(data))
+    let data = Data("echo hi\n".utf8)
+    for name in ["a b$(touch x);'c.sh", "back\\slash.sh"] {   // GNU's line for a `\` name starts with one
+        try data.write(to: URL(fileURLWithPath: d + "/" + name))
+        #expect(SSHCommand.sha256(t, d + "/" + name, timeout: 20) == ToolCatalog.sum(data), "\(name)")
+    }
     #expect(SSHCommand.sha256(t, d + "/missing", timeout: 20) == nil)
-    #expect(!FileManager.default.fileExists(atPath: d + "/x"))
 } }

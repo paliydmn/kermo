@@ -16,11 +16,17 @@ public struct RunFile: Equatable, Sendable {
     /// A script's interpreter by its extension, for one without its x bit.
     static let interpreters = ["sh": "bash", "bash": "bash", "zsh": "zsh", "py": "python3", "pl": "perl", "rb": "ruby", "js": "node", "php": "php"]
 
+    /// What may run, before a byte is read: the x bit, or a script's extension.
+    public static func mayRun(name: String, mode: UInt32) -> Bool {
+        mode & 0o111 != 0 || interpreters[(name as NSString).pathExtension.lowercased()] != nil
+    }
+
     /// A plain file `name` with permission bits `mode` and first bytes `head` (nil: not read — a server's file, a network
     /// volume's, one still in the cloud). nil: nothing to run. The x bit runs it as itself — unless its bytes were read
     /// and name no program and no `#!` (every file on a FAT disk has the bit): then only a script's extension does, as
     /// does a file without the bit, whose `#!` line, when read, names its interpreter.
     public static func of(name: String, mode: UInt32, head: Data?) -> RunFile? {
+        guard mayRun(name: name, mode: mode) else { return nil }
         let program = head.flatMap(program(of:)), shebang = head.flatMap(shebang(of:))
         if mode & 0o111 != 0, head == nil || program != nil || shebang != nil { return RunFile(program: program, interpreter: nil) }
         guard program == nil, let ext = interpreters[(name as NSString).pathExtension.lowercased()] else { return nil }
@@ -40,16 +46,16 @@ public struct RunFile: Equatable, Sendable {
         return [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xcafebabf].contains(magic) ? .mac : nil
     }
 
-    /// A `#!` line's interpreter and, as Linux passes it, the rest of the line as one word (`/usr/bin/env -S python3 -u`
-    /// → `/usr/bin/env`, `-S python3 -u`). nil: none, cut off by `headSize`, not UTF-8, or a control character in it.
+    /// A `#!` line's words, split as macOS splits them — this Mac's files are the ones read (`/usr/bin/env python3 -u` →
+    /// three words; Linux would pass `python3 -u` as one). nil: none, cut off by `headSize`, not UTF-8, or a control
+    /// character in it.
     static func shebang(of head: Data) -> [String]? {
         guard head.starts(with: [0x23, 0x21]), let end = head.firstIndex(of: 0x0a),
               var line = String(data: head[head.startIndex + 2..<end], encoding: .utf8) else { return nil }
         if line.hasSuffix("\r") { line.removeLast() }
         guard !line.unicodeScalars.contains(where: { $0.value < 0x20 && $0 != "\t" || (0x7f...0x9f).contains($0.value) }) else { return nil }
-        let words = line.trimmingCharacters(in: .whitespaces).split(maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t" })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-        return words.first.map { [$0] + words.dropFirst().filter { !$0.isEmpty } }
+        let words = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+        return words.isEmpty ? nil : words
     }
 }
 
@@ -57,9 +63,9 @@ extension RunFile {
     /// The first `headSize` bytes of this Mac's `path`; nil where a read could wait or cost: not a plain file, on a
     /// network volume, or still in the cloud (a read would download it whole first).
     public static func head(_ path: String) -> Data? {
-        var st = stat(), fs = statfs()
-        guard lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFREG, st.st_flags & UInt32(SF_DATALESS) == 0,
-              statfs(path, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0 else { return nil }
+        var fs = statfs(), st = stat()
+        guard statfs(path, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0,   // a network share's: not even its stat
+              lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFREG, st.st_flags & UInt32(SF_DATALESS) == 0 else { return nil }
         let fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         defer { close(fd) }

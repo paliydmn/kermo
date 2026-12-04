@@ -67,9 +67,16 @@ extension ServerLockTests {
         #expect(off.count == 2 && off.allSatisfy { $0.submenu == nil && $0.action == nil && $0.badge?.stringValue == "one file at a time" })
         panel.unmarkAll()
         // The palette's: on the cursor's file; nothing for what doesn't run.
-        panel.moveCursor(toName: "notes.txt")
+        for (name, said) in [("notes.txt", "“notes.txt” isn't a program or a script"), ("sub", "Only a file runs"),
+                             ("netprobe", "“netprobe” is a Linux program: run it on a server")] {
+            panel.moveCursor(toName: name)
+            app.runFileOn()
+            #expect(panel.statusText == said)
+        }
+        #expect(panel.setMarks(["tool", "s.sh"]) == 2)
         app.runFileOn()
-        #expect(panel.statusText.contains("isn't a program or a script"))
+        #expect(panel.statusText == "One file at a time — nothing run")
+        panel.unmarkAll()
     }
 
     /// Run: in the file's folder — a same-named file elsewhere never runs instead (each run takes the shell to its
@@ -130,7 +137,7 @@ extension ServerLockTests {
         ServerLock.servers = { [prod] }
         let name = "a b$(touch x);'c.sh", nasty = AppDelegate.RunPlace(target: t.asRoot(), path: "/srv/app/" + name, run: RunFile(program: nil, interpreter: ["bash"]))
         var asked: [String] = []
-        AppDelegate.answering = { q, buttons, safe in asked.append(q); return safe ?? buttons.count - 1 }   // ↩
+        AppDelegate.answering = { q, buttons, safe in asked.append(q); #expect(safe == buttons.count - 1, "↩ is Cancel"); return safe ?? buttons.count - 1 }   // ↩
         let tabs = a.terminal.tabs.count
         await a.runFile(nasty, typed: false)
         #expect(asked == ["Run “\(name)” on pr24@dfm-pr24.invalid?"] && a.terminal.tabs.count == tabs, "cancelled: no tab")

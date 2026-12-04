@@ -614,7 +614,8 @@ public enum SSHCommand {
     public static func sha256(_ t: SFTPTarget, _ path: String, env: [String: String] = [:], sudo: Bool = false, timeout: TimeInterval) -> String? {
         let f = ShellContext.quote(path)
         let cmd = "sha256sum -- \(f) 2>/dev/null || shasum -a 256 -- \(f) 2>/dev/null" + (sudo ? " || sudo -n sha256sum -- \(f) 2>/dev/null" : "")
-        guard let hex = output(t, cmd, env: env, timeout: timeout)?.prefix(64),
+        // A name with a `\` or a line end: GNU's line starts with a `\`.
+        guard let out = output(t, cmd, env: env, timeout: timeout), case let hex = out.dropFirst(out.first == 0x5c ? 1 : 0).prefix(64),
               hex.count == 64, hex.allSatisfy({ (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }) else { return nil }
         return String(decoding: hex, as: UTF8.self)
     }

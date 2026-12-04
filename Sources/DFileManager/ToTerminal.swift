@@ -105,7 +105,9 @@ extension AppDelegate {
             }
         }
         // Before the tab is chosen: nothing waits between that and the typing.
-        let sum = run && target.map(SavedServer.isProd) == true ? await sha256?() : nil
+        let hashes = run && sha256 != nil && target.map(SavedServer.isProd) == true
+        if hashes { say("Taking the file's SHA-256 for the production log…") }
+        let sum = hashes ? await sha256?() : nil, unhashed = hashes && sum == nil ? " — the log has no SHA-256: the server gave none" : ""
         // The tab, chosen now (a question may have stood a while): the owner's, the current one, else a new one — on
         // production only the one the question named.
         var mineNow = own()
@@ -124,7 +126,7 @@ extension AppDelegate {
                     claim(t, for: owner)
                     show(t, keys: asks, askOn: askOn)
                     return .sent((asks ? "Started in a new SSH tab on \(name) — it runs once logged in" : "Ran in a new SSH tab on \(name)")
-                                 + (target!.sudo ? ", as its user, not root" : ""))
+                                 + (target!.sudo ? ", as its user, not root" : "") + unhashed)
                 }
                 terminal.newSSH(user, command: SSHCommand.shell(in: dir))
                 say("Waiting for \(name)'s prompt…")
@@ -156,7 +158,7 @@ extension AppDelegate {
         if run, let user { AuditLog.write(user, "command", paths: [path].compactMap { $0 }, command: body, exit: nil, sha256: sum) }
         if run || new { claim(t, for: owner) }   // in its folder now: a Send into another tab isn't
         if run || !new { show(t, keys: !run, askOn: askOn) }   // a new tab's Send has the keys there already
-        return .sent((run ? "Ran in" : "Typed into") + (new ? " a new tab: " : " ") + t.label + (run ? "" : " — ↩ there runs it"))
+        return .sent((run ? "Ran in" : "Typed into") + (new ? " a new tab: " : " ") + t.label + (run ? unhashed : " — ↩ there runs it"))
     }
 
     /// `t` is `owner`'s tab now — and no other's: their folder is gone from it (a `cd` to it comes first again).
