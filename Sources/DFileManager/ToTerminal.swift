@@ -72,9 +72,12 @@ extension AppDelegate {
     /// SSH one for Send only: its remote state is just a sign); else a new one in `folder`. A new SSH tab is never
     /// typed into before its shell takes text (a password prompt is in the tab): Execute starts it with the text as its
     /// command, Send waits for the prompt. Execute asks Touch ID for a locked server, asks on production every time
-    /// (↩ = Cancel, on `askOn`) and goes into its production log (`path`: the file it came from). `say`: words meanwhile.
+    /// (↩ = Cancel, on `askOn`) and goes into its production log (`path`: the file it came from; `sha256`: its hash, taken
+    /// there once production's question passed — nil, the line has none; `file`: the question names it, not the text).
+    /// `say`: words meanwhile.
     func toTerminal(_ text: String, run: Bool, on target: SFTPTarget?, folder: String?, path: String?, owner: AnyObject,
-                    askOn: NSWindow?, say: @escaping @MainActor (String) -> Void = { _ in }) async -> ToTerminal {
+                    askOn: NSWindow?, say: @escaping @MainActor (String) -> Void = { _ in }, file: String? = nil,
+                    sha256: (() async -> String?)? = nil) async -> ToTerminal {
         let body: String
         switch TerminalText.checked(text) {
         case .failure(let r): return .notSent(r.words)
@@ -88,11 +91,12 @@ extension AppDelegate {
         if run, let target {
             switch await gate([target], to: "run “\(String(body.prefix(60)).bidiVisible)” on", on: askOn, question: {   // ↩ = Cancel
                 guard SavedServer.isProd(target) else { return nil }
-                var c = Confirm("Run this in the terminal on \(name)?", on: user!, action: "Run")
+                var c = Confirm(file.map { "Run “\($0.bidiVisible)” on \(name)?" } ?? "Run this in the terminal on \(name)?", on: user!, action: "Run")
                 let tab = (owner as? Editor)?.terminal != nil ? "it was copied from" : "this file used before"   // a terminal's copy
                 c.runs = asked != nil ? "In the SSH tab on \(name) \(tab) — as whoever is logged in there now."   // a `sudo -i` there isn't seen
                     : "In a new SSH tab on \(name), as its user" + (target.sudo ? " — not root" : "") + ", in \(dir)."
                 c.command = body
+                if sha256 != nil { c.note = "Goes into the production log with the file's SHA-256." }
                 return c
             }) {
             case .locked: return .notSent("\(target.host) stays locked")
@@ -100,6 +104,10 @@ extension AppDelegate {
             case .pass: break
             }
         }
+        // Before the tab is chosen: nothing waits between that and the typing.
+        let hashes = run && sha256 != nil && target.map(SavedServer.isProd) == true
+        if hashes { say("Taking the file's SHA-256 for the production log…") }
+        let sum = hashes ? await sha256?() : nil, unhashed = hashes && sum == nil ? " — the log has no SHA-256: the server gave none" : ""
         // The tab, chosen now (a question may have stood a while): the owner's, the current one, else a new one — on
         // production only the one the question named.
         var mineNow = own()
@@ -113,12 +121,12 @@ extension AppDelegate {
                 if run {   // it runs the text itself: nothing typed while ssh may ask for a password in the tab
                     let asks = await Blocking.run(.userInitiated) { !SFTP.isConnected(user) && !SFTP.hasPassword(user) }   // a login there: the keys go to it
                     terminal.newSSH(user, command: TerminalText.command(body, in: dir))
-                    AuditLog.write(user, "command", paths: [path].compactMap { $0 }, command: body, exit: nil)   // its end is the terminal's
+                    AuditLog.write(user, "command", paths: [path].compactMap { $0 }, command: body, exit: nil, sha256: sum)   // its end is the terminal's
                     guard let t = terminal.current else { return .notSent("No terminal tab") }
                     claim(t, for: owner)
                     show(t, keys: asks, askOn: askOn)
                     return .sent((asks ? "Started in a new SSH tab on \(name) — it runs once logged in" : "Ran in a new SSH tab on \(name)")
-                                 + (target!.sudo ? ", as its user, not root" : ""))
+                                 + (target!.sudo ? ", as its user, not root" : "") + unhashed)
                 }
                 terminal.newSSH(user, command: SSHCommand.shell(in: dir))
                 say("Waiting for \(name)'s prompt…")
@@ -147,10 +155,10 @@ extension AppDelegate {
             guard await terminal.enter(t, dir, typing: EmbeddedTerminal.typing) else { return .notSent("The shell couldn't go to \((dir as NSString).lastPathComponent) — nothing run") }
         }
         EmbeddedTerminal.typing(t, bytes)
-        if run, let user { AuditLog.write(user, "command", paths: [path].compactMap { $0 }, command: body, exit: nil) }
+        if run, let user { AuditLog.write(user, "command", paths: [path].compactMap { $0 }, command: body, exit: nil, sha256: sum) }
         if run || new { claim(t, for: owner) }   // in its folder now: a Send into another tab isn't
         if run || !new { show(t, keys: !run, askOn: askOn) }   // a new tab's Send has the keys there already
-        return .sent((run ? "Ran in" : "Typed into") + (new ? " a new tab: " : " ") + t.label + (run ? "" : " — ↩ there runs it"))
+        return .sent((run ? "Ran in" : "Typed into") + (new ? " a new tab: " : " ") + t.label + (run ? unhashed : " — ↩ there runs it"))
     }
 
     /// `t` is `owner`'s tab now — and no other's: their folder is gone from it (a `cd` to it comes first again).

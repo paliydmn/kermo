@@ -683,13 +683,9 @@ public final class SFTPClient: @unchecked Sendable {
         return over ? Int64.max : Int64(clamping: bytes)
     }
 
-    /// `path`'s SHA-256 hashed on the server (sha256sum, BSD's shasum, then sudo -n); nil if none of them could.
+    /// `path`'s SHA-256 hashed on the server (`SSHCommand.sha256`, then sudo -n); nil if none of them could.
     func serverSHA256(_ path: String) -> Data? {
-        let f = ShellContext.quote(path)
-        let cmd = "sha256sum -- \(f) 2>/dev/null || shasum -a 256 -- \(f) 2>/dev/null || sudo -n sha256sum -- \(f) 2>/dev/null"
-        guard let out = SSHCommand.output(target, cmd, env: env, timeout: 120) else { return nil }
-        let hex = Array(String(decoding: out, as: UTF8.self).prefix(64).utf8)
-        guard hex.count == 64 else { return nil }
+        guard let hex = SSHCommand.sha256(target, path, env: env, sudo: true, timeout: 120).map({ Array($0.utf8) }) else { return nil }
         return Data((0..<32).compactMap { UInt8(String(decoding: hex[($0 * 2)..<($0 * 2 + 2)], as: UTF8.self), radix: 16) })
     }
 

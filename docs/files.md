@@ -78,11 +78,15 @@ The **Activity** button in the toolbar (a clock going round; a ring that fills a
 
 ## Context menu
 
-Right-click an item for its menu: Open, Open With, Quick Look, View, Edit, Get Info, Reveal in Finder, Open in Terminal, Copy Path and Copy Name, then New File…, Rename…, Copy Here As…, Copy To…, Move To… and Move to Trash (Delete… on a server). Clicking an item outside the marked ones acts on it alone.
+Right-click an item for its menu: Open, Open With, Quick Look, View, Edit, Get Info, Reveal in Finder, Open in Terminal, **Run On ▸** for a file that runs, Copy Path and Copy Name, then New File…, Rename…, Copy Here As…, Copy To…, Move To… and Move to Trash (Delete… on a server). Clicking an item outside the marked ones acts on it alone.
 
-Right-click empty space or `..` for the folder's menu: New File…, New Folder…, Paste; Open in Terminal; Copy Path, Reveal in Finder and Get Info of the folder (not inside an archive; on a server, Copy Path only); Show Hidden Files, **Sort By** (Name, Size, Modified, Reverse) and Calculate Folder Sizes; Git Changes in a repository.
+### Run a file
 
-From the keyboard, ⇧F10 or a PC keyboard's Menu key opens the cursor item's menu next to its row, acting on the marked items as the F-keys do; on `..` it opens the folder's menu. Sort by Name, Size or Modified and Reverse Sort Order are also commands in ⇧⌘P.
+**Run On ▸** runs a program or a script in the [terminal](terminal.md), on the machine it's on: **This Mac**, or the server of the panel. A file runs if it has its x bit (green in the list), or if it's a script by its extension — `.sh`, `.bash`, `.zsh`, `.py`, `.pl`, `.rb`, `.js`, `.php` — which runs through `bash`, `zsh`, `python3`, `perl`, `ruby`, `node` or `php`. Kermo never changes the file to run it. A file on a disk of this Mac's (not a network one) is looked at first: a script's `#!` line picks its interpreter, a Linux program can't run on This Mac (its row says why), and a file whose bytes name no program and no `#!` doesn't run by its x bit alone (every file on a FAT disk has one). A server's file isn't read: its x bit, or its extension, is all there is. A link isn't run: run the file it points to. Run On is for one file at a time; it's also **File ▸ Run File On…** and in ⇧⌘P.
+
+It runs in the file's folder: a shell of this Mac's at its prompt goes there first; a server's file runs in a new SSH tab each time, as the server's user — from a root panel too, never as root. On a [production server](safety.md#production-servers) Run asks every time, with ↩ on **Cancel**, and the [production log](safety.md#production-log) keeps the file's path and its SHA-256, as the server hashed it just before; the status line says when the server gave none.
+
+Hold ⌥ for **Run With Arguments On ▸**: the line waits in the terminal, a `cd` to the folder in front of it, for you to add arguments and press ↩. Nothing runs before your ↩, so it asks nothing and goes into no log — on a server it may go into an SSH tab of that server that's at its prompt, as whoever is logged in there now.
 
 ## Rename, create and link
 

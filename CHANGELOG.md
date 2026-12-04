@@ -15,6 +15,9 @@ Release:
 
 ## [Unreleased]
 
+### Added
+- **Run On ▸** in a file's menu runs a program or a script in the terminal, in its folder, on the machine it's on (This Mac, or the panel's server as its user); ⌥ leaves the line waiting for arguments. Production asks every time and logs the file's SHA-256. → [Run a file](docs/files.md#run-a-file)
+
 ### Changed
 - Kermo is a smaller download and takes less disk: about 16 MB zipped (was 20) and 33 MB installed (was 55). Nothing else changes.
 

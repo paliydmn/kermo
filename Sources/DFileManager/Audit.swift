@@ -14,18 +14,21 @@ import Foundation
 
     struct Entry: Encodable {
         var time: String, server: String, identity: String?, root: Bool?, action: String, paths: [String], to: String?, command: String?, exit: Int32?, error: String?
+        /// The file a command ran (Run On), as it was just before: a script may change between runs.
+        var sha256: String?
         /// Who did it when it wasn't the user's own hand: "ai" — the assistant, by a tool call the user let through.
         var by: String?
     }
 
     /// A line for `action` on `t`, if it's a production server. `exit`: 0 done, else failed (`error` says how); nil: not
     /// known (handed to the terminal app).
-    static func write(_ t: SFTPTarget, _ action: String, paths: [String], to: String? = nil, command: String? = nil, exit: Int32?, error: String? = nil, by: String? = nil) {
+    static func write(_ t: SFTPTarget, _ action: String, paths: [String], to: String? = nil, command: String? = nil, exit: Int32?, error: String? = nil,
+                      sha256: String? = nil, by: String? = nil) {
         guard UserDefaults.standard.object(forKey: "auditLog") as? Bool ?? true, SavedServer.isProd(t) else { return }
         let time = ISO8601DateFormatter()
         time.timeZone = .current
         let entry = Entry(time: time.string(from: Date()), server: t.host + (t.port.map { ":\($0)" } ?? ""), identity: ServerLock.identity(t), root: t.sudo ? true : nil,
-                          action: action, paths: paths, to: to, command: command, exit: exit, error: error, by: by)
+                          action: action, paths: paths, to: to, command: command, exit: exit, error: error, sha256: sha256, by: by)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         guard let line = try? encoder.encode(entry) + [0x0a] else { return }
