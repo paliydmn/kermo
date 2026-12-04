@@ -130,10 +130,11 @@ extension AppDelegate {
     /// Report On: `f` run on its machine in its folder without a terminal (`OutputWindow.runReport`): its output in a
     /// window of its own, stdin empty. Touch ID for a locked server; production asks every time (↩ = Cancel, on `askOn`;
     /// `asked`: the copy's question was it) and its log gets the line with the file's SHA-256 as it starts, and how it
-    /// ended once it's over. A server's runs as its user, never root; closing the window or ⎋ stops it there too. `again`:
-    /// ⌘R's — a copy's copies again. True: it started.
+    /// ended ("stopped" for a Stop) once it's over. A server's runs as its user, never root; Stop stops it there too —
+    /// closing the window only hides it: Activity has it, and its history its output (`Reports`). `copyOf`: `f` is a
+    /// copy of that file — Run Again and ⌘R copy it again. True: it started.
     @discardableResult
-    func reportFile(_ f: RunPlace, asked: Bool = false, askOn: NSWindow? = nil, again: (@MainActor (NSWindow?) async -> Bool)? = nil) async -> Bool {
+    func reportFile(_ f: RunPlace, asked: Bool = false, askOn: NSWindow? = nil, copyOf: RunPlace? = nil) async -> Bool {
         let p = active, line = f.run.line(f.name), user = f.target?.asUser, what = "“\(f.name.bidiVisible)”"
         if let user {
             let name = SavedServer.name(for: user)
@@ -155,9 +156,14 @@ extension AppDelegate {
         }
         let prod = user.map(SavedServer.isProd) == true, sum = prod ? await sha256(f) : nil
         if prod, let user { AuditLog.write(user, "command", paths: [f.path], command: line, exit: nil, sha256: sum) }   // a quit mid-run writes no end
-        OutputWindow.runReport(line, in: f.dir, on: user, title: "Report — \(f.name)", again: again ?? { [unowned self] w in await reportFile(f, askOn: w) },
-                               inTerminal: { [unowned self] in Task { await runFile(f, typed: false) } }) { status in
-            if prod, let user { AuditLog.write(user, "command", paths: [f.path], command: line, exit: status) }
+        let file = copyOf ?? f, reports = reports
+        let r = Report(file: file.target, path: file.path, run: file.run, size: file.size, on: user, place: user.map(SavedServer.name) ?? "This Mac",
+                       copied: copyOf != nil, started: Date())
+        reports.start(r)
+        OutputWindow.runReport(line, in: f.dir, on: user, title: "Report — \(f.name)", id: r.id, again: { w in await reports.again(r, askOn: w) },
+                               inTerminal: { [unowned self] in Task { await runFile(f, typed: false) } }) { w, status in
+            if prod, let user { AuditLog.write(user, "command", paths: [f.path], command: line, exit: w.stopped ? nil : status, error: w.stopped ? "stopped" : nil) }
+            reports.ended(r.id, w, status: status)
         }
         return true
     }
@@ -207,7 +213,7 @@ extension AppDelegate {
 
         let job = FileJob(.copy, sources: [f.path], from: f.target.map { .sftp($0) } ?? .local, to: dest.map { .sftp($0) } ?? .local, destDir: dir, sshEnv: env)
         let copied = await withCheckedContinuation { c in
-            ops.enqueue(job, title: "Copy \(what) → \(to), to run") { c.resume(returning: $0.progress.state == .done && $0.progress.failed.isEmpty) }
+            ops.enqueue(job, title: "Copy \(what) → \(to), to run", retry: false) { c.resume(returning: $0.progress.state == .done && $0.progress.failed.isEmpty) }
         }
         guard copied else {
             await drop()
@@ -228,7 +234,7 @@ extension AppDelegate {
         }
         let there = RunPlace(target: dest, path: copy, run: run, size: f.size)
         let started = how == .report
-            ? await reportFile(there, asked: true, again: { [unowned self] _ in await runCopy(f, on: dest, .report); return true })   // ⌘R: the file as it is now
+            ? await reportFile(there, asked: true, copyOf: f)   // ⌘R, Run Again: the file as it is now
             : await runFile(there, typed: typed, asked: true)
         if !started { await drop() }
     }

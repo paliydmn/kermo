@@ -19,6 +19,8 @@ struct ActivityEntry: Codable, Equatable {
     let notes: [String]   // the other lines ("kept", "mode and date not kept" …), the first `failedLimit`
     var seen: Bool
     var retried = false
+    /// A copy to run (task 24): no Retry Failed — the folder it went to is gone.
+    var noRetry: Bool?
 
     /// Entries kept, and lines in each: 100 × 50 is about 1 MB at worst, a few KB as a rule.
     static let limit = 100, failedLimit = 50
@@ -46,7 +48,7 @@ struct ActivityEntry: Codable, Equatable {
     }
 
     /// A copy or move into a folder (Synchronize's pairs are run again from its window).
-    var canRetry: Bool { (kind == .copy || kind == .move) && destDir != nil && failed.contains { $0.dst != nil } }
+    var canRetry: Bool { (kind == .copy || kind == .move) && destDir != nil && noRetry != true && failed.contains { $0.dst != nil } }
 
     /// "Copied 300 files · 3.1 GB · took 1:42 · 12:04"; "2 failed · 46 files done · 12:04".
     var summary: String {
@@ -352,6 +354,7 @@ final class ClosureButton: NSButton {
     private var shape = ""
     private var cards: [(row: JobRow, bar: NSProgressIndicator, detail: NSTextField, files: NSTextField?)] = []
     private var jobCards: [(id: String, bar: NSProgressIndicator, detail: NSTextField)] = []
+    private var reportCards: [(id: UUID, route: NSTextField, detail: NSTextField)] = []
     /// A click on the toolbar button closes a transient popover on mouse-down, before the button's action: that
     /// click meant "close", not "open again".
     private(set) var closedAt = Date.distantPast
@@ -402,14 +405,22 @@ final class ClosureButton: NSButton {
 
     /// The list again when something came, went or opened; otherwise each running job's bar and lines.
     func refresh() {
-        let rows = ops.jobRows, entries = ops.history.entries, tools = ops.toolJobs?.jobs ?? []
+        let rows = ops.jobRows, entries = ops.history.entries, tools = ops.toolJobs?.jobs ?? [], reports = ops.reports?.all ?? []
         let now = rows.map { "\(ObjectIdentifier($0.job).hashValue)\($0.job.progress.state)\($0.job.isPaused)\(open.contains(ObjectIdentifier($0.job)))" }
             + entries.map { "\($0.id)\($0.retried)\(openEntries.contains($0.id))" }
             + tools.map { j in "\(j.id)\(j.running)\(ops.toolJobs?.state(j.id).map { "\($0.lost)\($0.follow != nil)" } ?? "")" }
+            + reports.map { "\($0.id)\($0.running)\($0.seen)" }
         let key = now.joined(separator: "|")
         if key != shape {
             shape = key
-            rebuild(rows, entries, tools)
+            rebuild(rows, entries, tools, reports)
+        }
+        for c in reportCards {   // a running report's clock and last line
+            guard let r = ops.reports?.report(c.id) else { continue }
+            c.route.attributedStringValue = route(r)
+            let last = OutputWindow.report(c.id)?.lastLine
+            c.detail.stringValue = (last?.text ?? "").bidiVisible
+            c.detail.textColor = last?.error == true ? Palette.fail : .secondaryLabelColor
         }
         for c in jobCards {   // a long job's progress and last line
             let l = ops.toolJobs?.state(c.id)
@@ -428,41 +439,41 @@ final class ClosureButton: NSButton {
         if abs(popover.contentSize.height - height) > 1 { popover.contentSize = NSSize(width: Self.width, height: height) }
     }
 
-    private func rebuild(_ rows: [JobRow], _ entries: [ActivityEntry], _ tools: [ToolJob]) {
+    private func rebuild(_ rows: [JobRow], _ entries: [ActivityEntry], _ tools: [ToolJob], _ reports: [Report]) {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        (cards, jobCards) = ([], [])
+        (cards, jobCards, reportCards) = ([], [], [])
         let title = Activity.label("Activity", size: 13, weight: .bold)
         let keys = Activity.label("⌥⌘J", size: 11, color: .secondaryLabelColor)
         let head = NSStackView(views: [title, keys, NSView()])
         head.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 2, right: 4)
         add(head)
         let running = rows.filter { $0.job.progress.state != .queued }, queued = rows.filter { $0.job.progress.state == .queued }
-        if rows.isEmpty && entries.isEmpty && tools.isEmpty {
-            let l = Activity.label("No operations yet. Copies, moves, deletes and Tools' long jobs show up here.", size: 12, color: .secondaryLabelColor)
+        if rows.isEmpty && entries.isEmpty && tools.isEmpty && reports.isEmpty {
+            let l = Activity.label("No operations yet. Copies, moves, deletes, reports and Tools' long jobs show up here.", size: 12, color: .secondaryLabelColor)
             add(NSStackView(views: [l]))
             return
         }
         let going = tools.filter(\.running), over = tools.filter { !$0.running }
-        if !running.isEmpty || !going.isEmpty {
+        let reporting = reports.filter(\.running), reported = reports.filter { !$0.running }
+        if !running.isEmpty || !going.isEmpty || !reporting.isEmpty {
             add(section("RUNNING"))
             running.forEach { add(card($0)) }
             going.forEach { add(card($0)) }
+            reporting.forEach { add(card($0)) }
         }
         if !queued.isEmpty {
             add(section("QUEUED"))
             queued.forEach { add(card($0)) }
         }
-        guard !entries.isEmpty || !over.isEmpty else { return }
-        let clear = Activity.button("Clear") { [unowned self] in ops.history.remove(nil); ops.toolJobs?.removeFinished(); ops.changed() }
+        guard !entries.isEmpty || !over.isEmpty || !reported.isEmpty else { return }
+        let clear = Activity.button("Clear") { [unowned self] in ops.history.remove(nil); ops.toolJobs?.removeFinished(); ops.reports?.remove(nil); ops.changed() }
         clear.isBordered = false
         clear.contentTintColor = Palette.accent
         add(section("FINISHED", clear))
-        var o = over.sorted { $0.ended! > $1.ended! }[...]   // newest first: a long job among the operations by when it ended
-        for e in entries {
-            while let j = o.first, j.ended! > e.finished { add(card(j)); o.removeFirst() }
-            add(card(e))
-        }
-        o.forEach { add(card($0)) }
+        // Newest first, by when each ended: the operations, long jobs and reports among each other.
+        let done: [(Date, () -> NSView)] = entries.map { e in (e.finished, { self.card(e) }) } + over.map { j in (j.ended!, { self.card(j) }) }
+            + reported.map { r in (r.ended!, { self.card(r) }) }
+        done.enumerated().sorted { ($0.1.0, $1.offset) > ($1.1.0, $0.offset) }.forEach { add($0.1.1()) }
     }
 
     private func add(_ v: NSView) {
@@ -488,11 +499,11 @@ final class ClosureButton: NSButton {
     /// ▸ · badge · name over the route · buttons; a click anywhere on it but a button opens it.
     /// `toggle` nil: nothing to open (a long job's card) — room for ▸ all the same, so the badges line up.
     private func header(_ isOpen: Bool, toggle: (() -> Void)?, badge: NSView, name: String, route: NSAttributedString?,
-                        whole: String?, buttons: [NSView]) -> NSView {
+                        whole: String?, buttons: [NSView], routeLabel: NSTextField? = nil) -> NSView {
         let title = Activity.label(name, size: 13, weight: .semibold)
         var lines: [NSView] = [title]
         if let route {
-            let r = NSTextField(labelWithAttributedString: route)
+            let r = routeLabel ?? NSTextField(labelWithAttributedString: route)
             r.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             r.toolTip = whole
             lines.append(r)
@@ -637,6 +648,51 @@ final class ClosureButton: NSButton {
         (bar.style, bar.maxValue, bar.controlSize) = (.bar, 1, .small)
         jobCards.append((j.id, bar, detail))
         return box([head, bar, detail], indent: [bar, detail], highlighted: false)
+    }
+
+    /// A Report On run (task 24): "Report on build-01 · running 1:14" and its last line, Show and Stop…; then how it
+    /// ended, its last line (stderr's in red), Show Report, Run Again and ✕.
+    private func card(_ r: Report) -> NSView {
+        guard let reports = ops.reports else { return NSView() }
+        let id = r.id
+        var buttons: [NSView]
+        if r.running {
+            buttons = [Activity.button("Show") { [unowned self] in popover.close(); reports.show(id) },
+                       Activity.button("Stop…") { [unowned self] in popover.close(); reports.stop(id) }]
+        } else {
+            let remove = Activity.icon(.close, "Remove from the list, its output too") { reports.remove(id) }
+            remove.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
+            buttons = (r.exit == nil && r.stopped == nil ? [] : [Activity.button("Show Report") { [unowned self] in popover.close(); reports.show(id) }])   // at quit: none kept
+                + [Activity.button("Run Again") { [unowned self] in popover.close(); Task { await reports.again(r, askOn: nil) } }, remove]
+        }
+        let badge = Activity.tile(r.running ? .terminal : r.ok ? .check : .warnFill, r.running ? Palette.accent : r.ok ? Palette.ok : Palette.fail,
+                                  r.running ? "running" : r.ok ? "done" : "failed")
+        let routeLabel = NSTextField(labelWithAttributedString: route(r))
+        let head = header(false, toggle: nil, badge: badge, name: r.name, route: route(r), whole: r.path, buttons: buttons, routeLabel: routeLabel)
+        let last = r.running ? OutputWindow.report(id)?.lastLine : r.last.map { ($0, r.lastError == true) }
+        let detail = Activity.label((last?.text ?? "").bidiVisible, color: last?.error == true ? Palette.fail : .secondaryLabelColor)
+        detail.lineBreakMode = .byTruncatingTail
+        detail.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        if r.running {
+            reportCards.append((id, routeLabel, detail))
+            return box([head, detail], indent: [detail], highlighted: false)
+        }
+        // How it ended on a line of its own (the buttons leave the route too little room), then its last line, if any.
+        let ended = Activity.label(r.summary, color: .secondaryLabelColor)
+        let lines = [ended] + (last == nil ? [] : [detail])
+        return box([head] + lines, indent: lines, highlighted: false)
+    }
+
+    /// "PROD Report on web-01 · running 1:14", one line; a finished one's without how it went.
+    private func route(_ r: Report) -> NSAttributedString {
+        let out = r.on.map(SavedServer.isProd) == true ? NSMutableAttributedString(attributedString: Chip.prod.text) : NSMutableAttributedString()
+        let state = r.running ? " · running \(Activity.duration(Date().timeIntervalSince(r.started)))" : ""   // a finished one's: its own line
+        out.append(NSAttributedString(string: (out.length > 0 ? " " : "") + "Report on \(r.place.bidiVisible)" + state,
+                                      attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byTruncatingTail
+        out.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: out.length))
+        return out
     }
 
     private func failedLine(_ e: ActivityEntry, _ f: FileJob.Failure) -> NSView {
