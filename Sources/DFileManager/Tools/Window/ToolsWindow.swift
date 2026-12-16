@@ -278,7 +278,7 @@ final class ToolsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTa
         said.textColor = worst == .critical ? Palette.fail : worst == .warning ? Palette.warn : .secondaryLabelColor
         let top = NSStackView(views: [mark, name] + Chip.of(t).map { c in let v = NSImageView(image: c.image); v.setAccessibilityLabel(c.spoken); return v } + [Self.spacer(), said])
         (top.spacing, top.distribution) = (5, .fill)
-        var items: [NSView] = []
+        var items: [NSView] = [], texts: [NSView] = []
         for tool in state.tools.values.filter(\.watched).sorted(by: { $0.preset.id < $1.preset.id }) {
             for item in monitor.summary(tool, on: state) {
                 if let v = item.value {
@@ -300,13 +300,15 @@ final class ToolsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTa
                 } else {
                     let l = Self.small(item.text)
                     l.textColor = item.level == .critical ? Palette.fail : item.level == .warning ? Palette.warn : .secondaryLabelColor
-                    items.append(l)
+                    texts.append(l)
                 }
             }
         }
-        let under = NSStackView(views: items.isEmpty ? [Self.small(state.channel == nil ? (state.needsLogin ? "needs login" : "connecting…") : "no sample yet")] : items)
-        under.spacing = 8
-        let stack = NSStackView(views: [top, under])
+        // the texts (System's temperature, Sites' "1 of 2 up") a line of their own under bars: the sidebar is narrow
+        let lines = [items, texts].filter { !$0.isEmpty }.map { NSStackView(views: $0) }
+        let under = lines.isEmpty ? [NSStackView(views: [Self.small(state.channel == nil ? (state.needsLogin ? "needs login" : "connecting…") : "no sample yet")])] : lines
+        for l in under { l.spacing = 8 }
+        let stack = NSStackView(views: [top] + under)
         (stack.orientation, stack.alignment, stack.spacing) = (.vertical, .leading, 2)
         stack.edgeInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 4)
         top.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -6).isActive = true

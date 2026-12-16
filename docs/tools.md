@@ -59,7 +59,7 @@ A tool with a `stream` (**System**: CPU, memory, load, disks, network and disk I
 
 **Watch in Background…** (⋯ on the page, **Watch…** in a saved server's menu in the main window, **Server ▸ Watch Server…**) keeps it running without a window, with alerts: the sheet says what goes to the server and how often, the tool's rules, and that the connection stays open while the server is watched — it shows in `w` and `last` there. Only a saved server is watched (`"watch": true` in `tools/servers.json`), and watching resumes by itself when Kermo starts. **Stop Watching** ends it; an alert that was standing goes without a word — a stop is no recovery.
 
-The Tools window's sidebar then starts with **WATCHED**: each watched server with its worst state as a shape — a triangle for a warning, an octagon for a critical alert, a dot when fine, a ring while paused or waiting for a login — and its tools' summary (CPU, memory and the fullest disk as bars with their thresholds), problems first; the rest under **OTHER SERVERS**. A tab with an alert standing shows the mark instead of its icon.
+The Tools window's sidebar then starts with **WATCHED**: each watched server with its worst state as a shape — a triangle for a warning, an octagon for a critical alert, a dot when fine, a ring while paused or waiting for a login — and its tools' summary (CPU, memory and the fullest disk as bars with their thresholds; the CPU's temperature, Sites' count and the like on a line under them), problems first; the rest under **OTHER SERVERS**. A tab with an alert standing shows the mark instead of its icon.
 
 How watching behaves:
 
