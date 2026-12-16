@@ -15,6 +15,11 @@ Release:
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-16
+
+### Fixed
+- **System** works again: in 2.5 its script failed on every server ("Syntax error: word unexpected"), so it showed no values and its menu bar item only dashes.
+
 ## [2.5] - 2026-12-16
 
 ### Added
@@ -622,7 +627,8 @@ The first public release. Kermo was previously called DFileManager; settings and
 - **Themes:** System, Midnight Commander, Far Manager and 10 more.
 - **`fm` command** to open folders from the shell.
 
-[Unreleased]: https://github.com/paliydmn/kermo/compare/v2.5...HEAD
+[Unreleased]: https://github.com/paliydmn/kermo/compare/v2.5.1...HEAD
+[2.5.1]: https://github.com/paliydmn/kermo/releases/tag/v2.5.1
 [2.5]: https://github.com/paliydmn/kermo/releases/tag/v2.5
 [2.4]: https://github.com/paliydmn/kermo/releases/tag/v2.4
 [2.3]: https://github.com/paliydmn/kermo/releases/tag/v2.3
