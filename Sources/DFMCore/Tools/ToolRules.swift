@@ -167,7 +167,7 @@ extension ToolMetric {
         }
     }
 
-    /// `v` as the metric shows it: "96%", "1.2 MB/s", "1500 ms", "4.0".
+    /// `v` as the metric shows it: "96%", "1.2 MB/s", "1500 ms", "4.0", "61°C".
     public func text(_ v: Double) -> String {
         switch unit ?? "" {
         case "%": return ToolTemplate.show(.number(v.rounded()), "%").replacingOccurrences(of: " %", with: "%")
@@ -175,6 +175,7 @@ extension ToolMetric {
         case "B/s": return ToolTemplate.show(.number(v), "bytes") + "/s"
         case "ms": return ToolTemplate.show(.number(v), "ms")
         case "days": return ToolTemplate.show(.number(v.rounded()), "days")
+        case "°C": return ToolValue.number(v.rounded()).text + "°C"   // a sensor's tenths are noise
         case "": return ToolValue.number((v * 100).rounded() / 100).text
         case let u: return ToolValue.number((v * 10).rounded() / 10).text + " " + u
         }

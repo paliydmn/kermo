@@ -555,6 +555,8 @@ import SwiftUI
         d.charts = (block.charts ?? []).compactMap { ids -> Chart? in
             let metrics = ids.compactMap { id in p.metrics?[id].map { (id: id, metric: $0) } }
             guard let first = metrics.first else { return nil }
+            // samples come but none of its metrics ever (System's temperature on a VM), nor in the week's: no chart
+            if t?.history.previous != nil, metrics.allSatisfy({ m in t?.history.series[m.id] == nil && slots.map { ToolSlots.keys($0, metric: m.id).isEmpty } != false }) { return nil }
             let chartID = ids.joined(separator: "+")
             // Every series there is — a metric's keys by name; a metric with none, one line of its own.
             var series: [Series] = [], source: [String: (metric: String, key: String)] = [:]

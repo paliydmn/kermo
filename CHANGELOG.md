@@ -15,6 +15,10 @@ Release:
 
 ## [Unreleased]
 
+### Added
+- **System** shows the CPU's temperature: a tile, a chart, a value in a server's menu bar item, and an alert at 85 °C for 10 minutes (95 °C for 2: critical). It is read from the CPU's own sensor (Intel coretemp, AMD k10temp, ARM boards' thermal zone) with nothing installed; a virtual server has none and shows no temperature. A metric's `unit` may be `°C`. → [Tools](docs/tools.md#watching-a-server)
+- **Menu bar** in a server's sheet: tick what its own menu bar item shows — CPU, Memory, Disk, CPU temperature. → [Servers](docs/servers.md#save-a-server)
+
 ## [2.4] - 2026-12-04
 
 ### Added
@@ -75,7 +79,7 @@ Release:
 - Going to a folder that isn't there from an empty folder (a stale favorite, a mistyped path) stays where you are instead of jumping to the home folder — on a server, instead of leaving it. → [Status line and the panel's middle](docs/window.md#status-line-and-the-panels-middle)
 - In search results, a found folder's size (Space) and a drop onto a found folder go to that folder; a drop or a paste onto the results themselves is refused instead of landing in the folder behind them. → [Find files](docs/search-compare.md#find-files)
 - Searching from inside an archive leaves the archive for the results: ⌫ and ↩ there no longer act on the archive's entries. → [Find files](docs/search-compare.md#find-files)
-- A watched alert whose row is gone — a disk unmounted, a site removed — ends with **No longer reported** in the tool's events instead of standing until a restart. → [Watching a server](docs/tools.md#watching-a-server)
+- A watched alert whose row is gone — a disk unmounted, a site removed — ends with **No longer reported** in the tool's events instead of standing until a restart. → [Watching a server](docs/tools.md#notifications)
 - A watched tool updated or edited runs as its new version at once, not the old one until a restart.
 - SSH passwords and passphrases are still asked after Kermo has run for days: macOS's cleanup of temporary files no longer leaves it without its password helper until a restart.
 - A save that can't carry the file's ACL, extended attributes or flags over keeps at least its group and permissions instead of leaving the file readable by you alone, and says so. → [Typing and moving around](docs/viewer-editor.md#typing-and-moving-around)

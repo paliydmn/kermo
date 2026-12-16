@@ -35,6 +35,7 @@ The sheet has five groups — **Connection**, **Sign in**, **Safety**, **Open**,
 | **Installs allowed** | on; off on production | A [tool's](tools.md#install) **Install…** and **Uninstall…** may run there, each asked first. Marking a server as production turns it off unless you turned it on there. |
 | **Start folder** | the login folder | Where SFTP opens. |
 | **Sites** | none | Web addresses (`https://example.com`, space between) that [Sites](tools.md#sites) checks from this Mac. Only `http://` and `https://` addresses. |
+| **Menu bar** | all ticked | What the server's own [menu bar item](tools.md#notifications) shows, while it's watched and shown there: System's CPU, Memory, Disk and CPU temperature, and the values of the other tools watched there. |
 
 Saved servers live in `~/.config/dfilemanager/servers.json` (see [Configuration](configuration.md#saved-servers)). Passwords are never written there.
 

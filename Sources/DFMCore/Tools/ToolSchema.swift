@@ -106,7 +106,7 @@ public enum ToolSchema {
                                   "note": .text(.plain)]),
         "http": Object(fields: ["urls": .oneOf(["server"]), "method": .oneOf(["GET", "HEAD"]), "timeout": .number], required: ["urls"]),
         "watch": Object(fields: ["every": .number, "down": .integer], required: ["every"]),
-        "metric": Object(fields: ["title": .text(.plain), "path": .text(.plain), "unit": .oneOf(["", "%", "B", "B/s", "ms", "s", "h", "days", "/min"]),
+        "metric": Object(fields: ["title": .text(.plain), "path": .text(.plain), "unit": .oneOf(["", "%", "B", "B/s", "ms", "s", "h", "days", "/min", "°C"]),
                                   "max": .number, "detail": .text(.display), "rows": .text(.plain), "key": .text(.plain),
                                   "count": .oneOf(["state"]), "calc": .oneOf(["rate", "age"])]),
         "alert": Object(fields: ["id": .text(.plain), "metric": .text(.plain), "warn": .number, "crit": .number, "below": .bool,

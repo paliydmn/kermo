@@ -46,6 +46,7 @@ struct SavedServer: Codable, Equatable {
     var installs: Bool?        // Tools' Install… may run there; nil: as production says (`allowsInstalls`)
     var tunnels: [Tunnel] = [] // ports on this Mac that lead to it, or past it (`Tunnels`)
     var sites: [String] = []   // web addresses Tools ▸ Sites checks from this Mac (`ToolHTTPCheck`)
+    var notInMenuBar: [String]? // its menu bar item leaves these summary values out, as "system.temp"; nil: none
 
     init() {}
 
@@ -84,6 +85,7 @@ struct SavedServer: Codable, Equatable {
         installs = try c.decodeIfPresent(Bool.self, forKey: .installs)
         tunnels = try c.decodeIfPresent([Tunnel].self, forKey: .tunnels) ?? []
         sites = try c.decodeIfPresent([String].self, forKey: .sites) ?? []
+        notInMenuBar = try c.decodeIfPresent([String].self, forKey: .notInMenuBar)
     }
 
     /// servers.json's servers, with what each has that this Kermo doesn't know kept aside (`KeptServer`).

@@ -12,6 +12,8 @@ import DFMCore
     /// Only where there's one saved.
     let forget: NSButton?, forgetSudo: NSButton?
     let prod = NSSwitch(), lock = NSSwitch(), readOnly = NSSwitch(), installs = NSSwitch()
+    /// Menu bar: a box for each summary value its item may show ("system.temp"), ticked unless left out.
+    let bar: [(key: String, box: NSButton)]
     let preview = NSTextField(wrappingLabelWithString: "")
     let grid: NSGridView
     /// Safety's rows, as the form and its tests list them.
@@ -30,8 +32,13 @@ import DFMCore
 
     static let fieldWidth: CGFloat = 300
 
-    init(_ server: SavedServer, hasPassword: Bool, hasSudo: Bool) {
+    init(_ server: SavedServer, hasPassword: Bool, hasSudo: Bool, bar: [(key: String, title: String)] = []) {
         self.server = server
+        self.bar = bar.map { b in
+            let box = NSButton(checkboxWithTitle: b.title, target: nil, action: nil)
+            box.state = server.notInMenuBar?.contains(b.key) == true ? .off : .on
+            return (b.key, box)
+        }
         self.hasPassword = hasPassword
         forget = hasPassword ? NSButton(checkboxWithTitle: "Forget the saved password", target: nil, action: nil) : nil
         forgetSudo = hasSudo ? NSButton(checkboxWithTitle: "Forget the saved sudo password", target: nil, action: nil) : nil
@@ -125,6 +132,10 @@ import DFMCore
         line("Start folder", field(start))
         header("Tools")
         line("Sites", field(sites)); error(.sites)
+        if !bar.isEmpty {
+            line("Menu bar", row(bar.map(\.box)))
+            grid.addRow(with: [NSGridCell.emptyContentView, hint("While it's watched and shown in the menu bar (Tools ▸ ⋯)")])
+        }
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
         grid.rowSpacing = 6
@@ -152,6 +163,9 @@ import DFMCore
         s.readOnly = readOnly.state == .on
         let allowed = installs.state == .on
         s.installs = allowed == !s.prod ? nil : allowed   // only a choice against the default: marking it production later turns installs off
+        // the boxes shown here; one not shown (a tool not watched now) stays as it was
+        let off = (server.notInMenuBar ?? []).filter { k in !bar.contains { $0.key == k } } + bar.filter { $0.box.state == .off }.map(\.key)
+        s.notInMenuBar = off.isEmpty ? nil : off
         return s
     }
     /// The password to store: as typed (spaces count); a saved one shown and left as it was isn't stored again (so it

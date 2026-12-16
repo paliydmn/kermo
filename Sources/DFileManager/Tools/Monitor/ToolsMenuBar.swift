@@ -61,9 +61,13 @@ import DFMCore
         if rows, popover.isShown { fill() }
     }
 
-    /// A pinned watched server's words: its name and its tools' summary values, "web-01 42% · 61% · 27%".
+    /// A pinned watched server's words: its name and its tools' summary values, "web-01 42% · 61% · 27% · 58°C", but
+    /// those its server sheet unticked (`notInMenuBar`).
     static func pinText(_ monitor: ToolMonitor, _ s: ToolMonitor.Server) -> String {
-        let values = s.tools.values.filter(\.watched).sorted { $0.preset.id < $1.preset.id }.flatMap { t in monitor.summary(t, on: s).map(\.text) }
+        let off = Set(s.saved.notInMenuBar ?? [])
+        let values = s.tools.values.filter(\.watched).sorted { $0.preset.id < $1.preset.id }.flatMap { t in
+            monitor.summary(t, on: s).filter { !off.contains(t.preset.id + "." + $0.metric) }.map(\.text)
+        }
         return ([s.saved.title] + [values.joined(separator: " · ")].filter { !$0.isEmpty }).joined(separator: " ")
     }
 

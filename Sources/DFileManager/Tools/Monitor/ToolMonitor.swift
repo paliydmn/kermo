@@ -781,7 +781,7 @@ private let powerSourceChanged = Notification.Name("KermoPowerSourceChanged")
 
     /// A tool's `summary` on a server (§6.3): each item's value now — a bar's share of `max`, a count's label with
     /// `{ok}` / `{bad}` / `{all}`, a text — with the alert's thresholds for the bar.
-    func summary(_ t: Tool, on s: Server) -> [(label: String, value: Double?, max: Double, text: String, warn: Double?, crit: Double?, level: ToolLevel?)] {
+    func summary(_ t: Tool, on s: Server) -> [(label: String, value: Double?, max: Double, text: String, warn: Double?, crit: Double?, level: ToolLevel?, metric: String)] {
         let p = t.preset, alerts = alerts(t, on: s)
         return (p.summary ?? []).compactMap { item in
             guard let m = p.metrics?[item.metric] else { return nil }
@@ -793,10 +793,13 @@ private let powerSourceChanged = Notification.Name("KermoPowerSourceChanged")
                 // A metric of rows that isn't a count (Sites' `up`: 1 or 0 an address): `all` of them, `ok` those not 0.
                 let counts = m.count != nil ? latest : ["all": Double(latest.count), "ok": Double(latest.values.filter { $0 != 0 }.count), "bad": Double(latest.values.filter { $0 == 0 }.count)]
                 let scope = ToolTemplate.Scope(inputs: Dictionary(uniqueKeysWithValues: counts.map { ($0.key, ToolValue.number($0.value)) }))
-                return (m.title ?? item.metric, nil, 100, latest.isEmpty ? "—" : item.label.map { ToolTemplate.text($0, scope) } ?? counts["all"].map { ToolValue.number($0).text } ?? "—", nil, nil, level)
+                return (m.title ?? item.metric, nil, 100, latest.isEmpty ? "—" : item.label.map { ToolTemplate.text($0, scope) } ?? counts["all"].map { ToolValue.number($0).text } ?? "—", nil, nil, level, item.metric)
             default:
+                // samples come but never this metric (System's temperature on a VM): left out, not a "—" for ever; from
+                // the second sample: a rate, and System's CPU, have none in the first
+                if t.history.previous != nil, t.history.series[item.metric] == nil { return nil }
                 let v = ToolMetric.one(latest, of: item.of)
-                return (item.label ?? m.title ?? item.metric, item.as == "bar" ? v : nil, m.max ?? 100, v.map(m.text) ?? "—", alert?.warn, alert?.crit, level)
+                return (item.label ?? m.title ?? item.metric, item.as == "bar" ? v : nil, m.max ?? 100, v.map(m.text) ?? "—", alert?.warn, alert?.crit, level, item.metric)
             }
         }
     }

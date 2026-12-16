@@ -260,6 +260,8 @@ import DFMCore
                 return m.text(v)
             }
             tile.value.stringValue = texts.joined(separator: " · ")
+            // samples come but never its metrics (System's temperature on a VM): no tile, as WATCHED has no value
+            tile.value.superview?.isHidden = t?.history.previous != nil && tile.metrics.allSatisfy { t?.history.series[$0] == nil }
             let m = p.metrics?[tile.metrics[0]]
             let level = t?.alerts.worst(metric: tile.metrics[0], alerts: alerts)
             tile.value.textColor = level == .critical ? Palette.fail : level == .warning ? Palette.warn : .labelColor
