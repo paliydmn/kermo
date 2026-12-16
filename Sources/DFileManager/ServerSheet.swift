@@ -133,11 +133,11 @@ import DFMCore
         header("Tools")
         line("Sites", field(sites)); error(.sites)
         if !bar.isEmpty {
-            let boxes = bar.map(\.box), two = stride(from: 0, to: boxes.count, by: 2).map { Array(boxes[$0..<min($0 + 2, boxes.count)]) }
-            let grid = NSGridView(views: two.map { $0.count == 2 ? $0 : $0 + [NSGridCell.emptyContentView] })   // two a row: the sheet keeps its width
-            (grid.columnSpacing, grid.rowSpacing) = (16, 4)
-            line("Menu bar", grid)
-            let r = self.grid.row(at: self.grid.numberOfRows - 1)
+            let all = bar.map(\.box), two = stride(from: 0, to: all.count, by: 2).map { Array(all[$0..<min($0 + 2, all.count)]) }
+            let boxes = NSGridView(views: two.map { $0.count == 2 ? $0 : $0 + [NSGridCell.emptyContentView] })   // two a row: the sheet keeps its width
+            (boxes.columnSpacing, boxes.rowSpacing) = (16, 4)
+            line("Menu bar", boxes)
+            let r = grid.row(at: grid.numberOfRows - 1)
             (r.rowAlignment, r.yPlacement) = (.none, .top)   // a grid has no baseline: the label beside its first row
             grid.addRow(with: [NSGridCell.emptyContentView, hint("While it's watched and shown in the menu bar (Tools ▸ ⋯)")])
         }

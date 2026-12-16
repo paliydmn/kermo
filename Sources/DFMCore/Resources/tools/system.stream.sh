@@ -73,7 +73,7 @@ function io(   l, f, r, w) {
 # The sensors of the CPU, found once: hwmon of its driver (coretemp of Intel, k10temp or zenpower of AMD, cpu_thermal
 # of ARM boards), else the thermal zones of the CPU. Never acpitz or a sensor of the board: a wrong number is worse than none.
 # Tctl of k10temp runs up to 27° above the die on some Ryzen and Threadripper: where Tdie is there, Tctl is left out.
-# A VM or a container has none: no "temp" at all. $root is for tests only.
+# A VM has none: no "temp" at all (a container sees the host's). $root is for tests only.
 function sensors(root,   cmd, l, f, n, h, lab, skip) {
   nsens = 0
   cmd = "for i in " root "/sys/class/hwmon/hwmon*/temp*_input; do [ -r \"$i\" ] && h=${i%/*} && read -r n < \"$h/name\" && echo \"$n $i\"; done 2>/dev/null"
