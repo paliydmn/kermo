@@ -115,8 +115,16 @@ extension AppDelegate {
     /// its field). A root panel's sudo password saved there ("Save in Keychain" in its sheet) can only be forgotten here.
     private func showServerSheet(_ server: SavedServer, title: String, connect: ServerSession.Kind) {
         let saved = savedServers.contains { $0.id == server.id }
+        // Menu bar: System's summary values, and those of the other tools watched there
+        let bar = tools.tools.filter { $0.preset.id == "system" || tools.settings.watches($0.preset.id, on: server.id.uuidString) }.flatMap { t in
+            let p = t.preset
+            return (p.summary ?? []).map { item in
+                let title = p.metrics?[item.metric]?.title ?? item.metric
+                return (key: p.id + "." + item.metric, title: p.id == "system" ? title : p.title + " · " + title)
+            }
+        }
         let form = ServerForm(server, hasPassword: !server.host.isEmpty && SSHPasswords.has(server.target),
-                              hasSudo: !server.host.isEmpty && SSHPasswords.has(server.target, sudo: true))
+                              hasSudo: !server.host.isEmpty && SSHPasswords.has(server.target, sudo: true), bar: bar)
         let alert = NSAlert()
         alert.messageText = title.bidiVisible
         for b in saved ? ["Save", "Delete…", "Cancel"] : ["Save & Connect", "Save", "Cancel"] {

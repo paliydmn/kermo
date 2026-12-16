@@ -29,7 +29,8 @@ private func systemSamples() throws -> [ToolSample] {
     #expect(m["disk"]!.values(in: samples[0], previous: nil, now: at(0)) == ["/": 26, "/boot/efi": 2])
     #expect(m["inodes"]!.values(in: samples[0], previous: nil, now: at(0)) == ["/": 4], "vfat counts no inodes: no value, not 0")
     #expect(m["disk"]!.values(in: samples[1], previous: samples[0], now: at(5)) == [:], "disks come every 6th line")
-    #expect(m["rx"]!.text(1968170) == "2 MB/s" && m["cpu"]!.text(8.26) == "8%" && m["load"]!.text(0.2) == "0.2")
+    #expect(m["rx"]!.text(1968170) == "2 MB/s" && m["cpu"]!.text(8.26) == "8%" && m["load"]!.text(0.2) == "0.2" && m["temp"]!.text(61.4) == "61°C")
+    #expect(m["temp"]!.values(in: samples[0], previous: nil, now: at(0)) == [:], "no sensor in the line (a VM): no value")
 }
 
 @Test func rateAndAgeAreComputed() {

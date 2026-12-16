@@ -3,10 +3,10 @@
   "id": "system",
   "title": "System",
   "where": "server",
-  "about": "Live CPU, memory, load, disks, network and disk I/O, top processes, failed services and containers; alerts when a server needs you.",
+  "about": "Live CPU, CPU temperature, memory, load, disks, network and disk I/O, top processes, failed services and containers; alerts when a server needs you.",
   "icon": "gauge",
-  "catalogVersion": 4,
-  "minKermo": "2.0",
+  "catalogVersion": 5,
+  "minKermo": "2.5",
   "requires": "test -r /proc/stat",
   "sudo": false,
   "header": "printf '%s · %s · up %s' \"$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release | tr -d '\"')\" \"$(uname -r)\" \"$(uptime -p 2>/dev/null | sed 's/^up //')\"",
@@ -34,6 +34,7 @@
     "mem_swap": { "title": "Memory, swapping",  "path": "mem.swapping_pct", "unit": "%", "max": 100 },
     "swap":     { "title": "Swap",              "path": "swap.pct",         "unit": "%", "max": 100 },
     "load":     { "title": "Load per core",     "path": "load.per_core",    "unit": "",  "detail": "{load.1} · {load.5} · {load.15} on {cores} cores" },
+    "temp":     { "title": "CPU temperature",   "path": "temp.cpu",         "unit": "°C", "detail": "{temp.sensor}" },
     "rx":       { "title": "In",                "path": "net.rx",           "unit": "B/s" },
     "tx":       { "title": "Out",               "path": "net.tx",           "unit": "B/s" },
     "read":     { "title": "Read",              "path": "io.read",          "unit": "B/s" },
@@ -45,7 +46,8 @@
   "summary": [
     { "metric": "cpu",  "as": "bar" },
     { "metric": "mem",  "as": "bar" },
-    { "metric": "disk", "as": "bar", "of": "max" }
+    { "metric": "disk", "as": "bar", "of": "max" },
+    { "metric": "temp" }
   ],
 
   "alerts": [
@@ -53,6 +55,7 @@
     { "id": "mem",      "metric": "mem",      "warn": 90,               "for": { "warn": "10m" } },
     { "id": "mem_swap", "metric": "mem_swap",              "crit": 95,  "for": { "crit": "1m" } },
     { "id": "load",     "metric": "load",     "warn": 2.0, "crit": 4.0, "for": { "warn": "10m", "crit": "5m" } },
+    { "id": "temp",     "metric": "temp",     "warn": 85,  "crit": 95,  "for": { "warn": "10m", "crit": "2m" } },
     { "id": "disk",     "metric": "disk",     "warn": 85,  "crit": 95 },
     { "id": "inodes",   "metric": "inodes",   "warn": 85,  "crit": 95 }
   ],
@@ -67,8 +70,8 @@
   ],
 
   "dashboard": [
-    { "row": [ { "stat": "cpu" }, { "stat": "mem", "also": "swap" }, { "stat": "load" }, { "stat": "disk", "of": "max" }, { "stat": ["rx", "tx"] } ] },
-    { "charts": [ ["cpu", "iowait", "steal"], ["mem", "swap"], ["rx", "tx"], ["read", "write"], ["load"], ["disk"] ], "range": ["1h", "24h", "7d"], "log": "log" },
+    { "row": [ { "stat": "cpu" }, { "stat": "mem", "also": "swap" }, { "stat": "load" }, { "stat": "temp" }, { "stat": "disk", "of": "max" }, { "stat": ["rx", "tx"] } ] },
+    { "charts": [ ["cpu", "iowait", "steal"], ["mem", "swap"], ["rx", "tx"], ["read", "write"], ["load"], ["temp"], ["disk"] ], "range": ["1h", "24h", "7d"], "log": "log" },
     { "table": "procs", "title": "Top processes", "key": "{pid}.{start}", "list": "All Processes…", "actions": ["files", "folder", "service", "stop", "kill"],
       "columns": [{ "field": "command", "tip": "{args}" }, "user",
                   { "field": "cpu:%", "title": "CPU", "help": "% of one core, as top shows it: on 4 cores up to 400 %" },

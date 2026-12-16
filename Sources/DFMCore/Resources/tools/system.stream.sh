@@ -6,8 +6,9 @@
 # units and containers every 12th. A process's "start" (clock ticks after boot, /proc/<pid>/stat) and "boot" (this
 # boot's id) let Stop and Kill check that its pid is still the same process; its "kind" keeps them off pid 1, kernel
 # threads and this connection. The top $TOP by CPU and by memory (default 8 each); TOP=0: every process.
+# The CPU's temperature every line, from /sys: none where the server has no sensor of its own (a VM).
 # ONCE=1 (the list, All Processes…): one line with the processes alone, from two reads a second apart, and done.
-LC_ALL=C exec awk -v every="${EVERY:-5}" -v top="${TOP:-8}" -v once="${ONCE:-}" '
+LC_ALL=C exec awk -v every="${EVERY:-5}" -v top="${TOP:-8}" -v once="${ONCE:-}" -v sysroot="${SYSROOT:-}" '
 # A JSON string: \ and " escaped by split and join — a backslash in a gsub replacement means different things to
 # different awks (Debian 12 mawk keeps it single) — and control characters as spaces.
 function rep(s, c, by,   n, p, i, r) { n = split(s, p, c); r = p[1]; for (i = 2; i <= n; i++) r = r by p[i]; return r }
@@ -67,6 +68,47 @@ function io(   l, f, r, w) {
   close("/proc/diskstats")
   if (have && dt > 0) out = out sprintf(",\"io\":{\"read\":%.0f,\"write\":%.0f}", (r - pr) / dt, (w - pw) / dt)
   pr = r; pw = w
+}
+
+# The sensors of the CPU, found once: hwmon of its driver (coretemp of Intel, k10temp or zenpower of AMD, cpu_thermal
+# of ARM boards), else the thermal zones of the CPU. Never acpitz or a sensor of the board: a wrong number is worse than none.
+# Tctl of k10temp runs up to 27° above the die on some Ryzen and Threadripper: where Tdie is there, Tctl is left out.
+# A VM has none: no "temp" at all (a container sees the host's). $root is for tests only.
+function sensors(root,   cmd, l, f, n, h, lab, skip) {
+  nsens = 0
+  cmd = "for i in " root "/sys/class/hwmon/hwmon*/temp*_input; do [ -r \"$i\" ] && h=${i%/*} && read -r n < \"$h/name\" && echo \"$n $i\"; done 2>/dev/null"
+  while ((cmd | getline l) > 0) {
+    split(l, f, " ")
+    if (f[1] !~ /^(coretemp|k10temp|zenpower|cpu_thermal|cpu-thermal|soc_thermal|armada_thermal)$/) continue
+    h = f[2]; sub(/\/[^\/]*$/, "", h)
+    lab = f[2]; sub(/_input$/, "_label", lab); lab = first(lab)
+    if (lab == "Tdie") skip[h] = 1
+    n = ++nsens; SF[n] = f[2]; SN[n] = f[1]; SH[n] = h; SL[n] = lab
+    l = f[2]; sub(/_input$/, "_crit", l); SC[n] = first(l) + 0
+  }
+  close(cmd)
+  for (n = 1; n <= nsens; n++) if (SL[n] == "Tctl" && (SH[n] in skip)) SF[n] = ""
+  if (nsens) return
+  cmd = "for z in " root "/sys/class/thermal/thermal_zone*; do [ -r \"$z/temp\" ] && read -r t < \"$z/type\" && echo \"$t $z/temp\"; done 2>/dev/null"
+  while ((cmd | getline l) > 0) {
+    split(l, f, " ")
+    if (f[1] ~ /^(x86_pkg_temp|cpu|soc)/) { n = ++nsens; SF[n] = f[2]; SN[n] = f[1]; SC[n] = 0 }
+  }
+  close(cmd)
+}
+
+# The hottest of them, in °C: what throttles first. Its sensor and, where the driver says, its critical point.
+function temp(   n, v, best, b) {
+  for (n = 1; n <= nsens; n++) {
+    if (SF[n] == "") continue
+    v = first(SF[n])
+    if (v !~ /^-?[0-9]+$/) continue
+    if (b == "" || v + 0 > best) { best = v + 0; b = n }
+  }
+  if (b == "") return
+  out = out sprintf(",\"temp\":{\"cpu\":%s,\"sensor\":\"%s\"", num(best / 1000), esc(SN[b]))
+  if (SC[b] > 0) out = out sprintf(",\"crit\":%d", SC[b] / 1000)
+  out = out "}"
 }
 
 # /proc/<pid>/stat as one line — a name may hold a line break — and its fields after the name, which may hold ") ":
@@ -213,10 +255,11 @@ BEGIN {
     print "{" substr(out, 2) "}"
     exit
   }
+  sensors(sysroot)
   for (tick = 0; ; tick++) {
     split(first("/proc/uptime"), u, " "); up = u[1]; dt = up - pup
     out = sprintf("{\"uptime\":%.0f,\"boot_id\":\"%s\"", up, boot)
-    cpu(); mem(); load(); net(); io()
+    cpu(); mem(); load(); net(); io(); temp()
     if (tick % 3 == 0) { pdt = up - pup3; procs(); pup3 = up }
     if (tick % 6 == 0) disks()
     if (tick % 12 == 0) units()

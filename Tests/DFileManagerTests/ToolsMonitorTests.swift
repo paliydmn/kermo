@@ -64,9 +64,9 @@ import Testing
             { "schema": 1, "id": "\(id)", "title": "\(id.capitalized)",
               "stream": { "command": "\(id) {every} {server}", "format": "jsonl" },
               "watch": { "every": 1, "down": 2 }, \(listed)
-              "metrics": { "cpu": { "title": "CPU", "path": "cpu.pct", "unit": "%", "max": 100 }, "n": { "title": "Ticks", "path": "n" },
+              "metrics": { "cpu": { "title": "CPU", "path": "cpu.pct", "unit": "%", "max": 100 }, "n": { "title": "Ticks", "path": "n" }, "none": { "title": "Never", "path": "none.x" },
                            "pmem": { "title": "Process memory", "rows": "procs", "key": "pid", "path": "mem", "unit": "%", "max": 100 } },
-              "summary": [ { "metric": "cpu", "as": "bar" } ],
+              "summary": [ { "metric": "cpu", "as": "bar" }, { "metric": "none" } ],
               "alerts": [ { "id": "cpu", "metric": "cpu", "warn": 85, "crit": 95, "checks": 2 }, { "id": "pmem", "metric": "pmem", "warn": 50, "crit": 95 } ],
               "events": [ { "id": "hot", "path": "cpu.pct", "when": "is", "value": 99, "level": "warning", "message": "hot: {cpu.pct}", "goto": "services:hot.service" } ],
               "dashboard": [ { "row": [ { "stat": "cpu" }, { "stat": "n" } ] },
@@ -2056,8 +2056,11 @@ extension ServerLockTests {
         _ = (pin.target as? NSObject)?.perform(pin.action, with: pin)
         #expect(app.tools.settings.pinned == [id] && page.moreMenu().items.first { $0.title.hasPrefix("Show localhost") }?.state == .on)
         let s = try #require(app.tools.monitor.server(.local()))
-        await toolsUntil { s.tools["pulse"]?.history.last != nil }
-        #expect(ToolsMenuBar.pinText(app.tools.monitor, s) == "localhost 10%", "\(ToolsMenuBar.pinText(app.tools.monitor, s))")
+        await toolsUntil { s.tools["pulse"]?.history.previous != nil }
+        #expect(ToolsMenuBar.pinText(app.tools.monitor, s) == "localhost 10%", "a value that never comes isn't a “—”: \(ToolsMenuBar.pinText(app.tools.monitor, s))")
+        app.savedServers[0].notInMenuBar = ["pulse.cpu"]   // unticked in its server sheet
+        #expect(ToolsMenuBar.pinText(app.tools.monitor, s) == "localhost", "\(ToolsMenuBar.pinText(app.tools.monitor, s))")
+        app.savedServers[0].notInMenuBar = nil
         app.tools.unpinFromMenuBar(app.savedServers[0])   // as deleting the server does
         #expect(app.tools.settings.pinned.isEmpty, "a deleted server doesn't hold one of the three")
 

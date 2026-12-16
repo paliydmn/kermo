@@ -191,7 +191,7 @@ import DFMCore
         t.detail.lineBreakMode = .byTruncatingTail
         let cell = NSStackView(views: [label, t.value] + (t.bar.map { [$0] } ?? []) + [t.detail])
         (cell.orientation, cell.alignment, cell.spacing) = (.vertical, .leading, 3)
-        cell.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true   // five tiles fit a 900-pt window; wider ones stay readable
+        cell.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true   // five tiles fit a 900-pt window (System has six where the CPU has a sensor); wider ones stay readable
         t.bar?.widthAnchor.constraint(equalTo: cell.widthAnchor).isActive = true
         t.bar?.heightAnchor.constraint(equalToConstant: 8).isActive = true   // half its own, as WATCHED's
         t.detail.widthAnchor.constraint(equalTo: cell.widthAnchor).isActive = true
@@ -260,6 +260,8 @@ import DFMCore
                 return m.text(v)
             }
             tile.value.stringValue = texts.joined(separator: " · ")
+            // samples come but never its metrics (System's temperature on a VM): no tile, as WATCHED has no value
+            tile.value.superview?.isHidden = t?.history.previous != nil && tile.metrics.allSatisfy { t?.history.series[$0] == nil }
             let m = p.metrics?[tile.metrics[0]]
             let level = t?.alerts.worst(metric: tile.metrics[0], alerts: alerts)
             tile.value.textColor = level == .critical ? Palette.fail : level == .warning ? Palette.warn : .labelColor

@@ -249,6 +249,20 @@ extension ServerLockTests {
     #expect([edit.host, edit.user, edit.port, edit.name, edit.start].map(\.stringValue) == ["db.invalid", "me", "2200", "db", "/srv"])
     #expect(edit.prod.state == .on && edit.lock.state == .on && edit.installs.state == .off && edit.forgetSudo != nil && edit.forget == nil)
     #expect(edit.typed.prod && edit.typed.locked && edit.typed.id == saved.id)
+    let written = String(decoding: try JSONEncoder().encode(edit.typed), as: UTF8.self)
+    #expect(edit.typed.notInMenuBar == nil && !written.contains("notInMenuBar"), "untouched: not written")
+
+    // Menu bar: a box a summary value, unticked = left out of its item; one not offered now stays as it was.
+    saved.notInMenuBar = ["system.temp", "sites.up"]
+    let bar = ServerForm(saved, hasPassword: false, hasSudo: false, bar: [("system.cpu", "CPU"), ("system.temp", "CPU temperature")])
+    #expect(bar.bar.map(\.box.state) == [.on, .off] && bar.bar.map(\.box.title) == ["CPU", "CPU temperature"])
+    #expect((0..<bar.grid.numberOfRows).contains { (bar.grid.cell(atColumnIndex: 0, rowIndex: $0).contentView as? NSTextField)?.stringValue == "Menu bar" })
+    bar.bar[0].box.state = .off
+    bar.bar[1].box.state = .on
+    let back = try JSONDecoder().decode(SavedServer.self, from: JSONEncoder().encode(bar.typed))
+    #expect(back.notInMenuBar == ["sites.up", "system.cpu"], "\(back.notInMenuBar ?? [])")
+    bar.bar[0].box.state = .on
+    #expect(ServerForm(SavedServer(), hasPassword: false, hasSudo: false, bar: [("system.cpu", "CPU")]).typed.notInMenuBar == nil)
 }
 
 /// R-52: the askpass script asks Kermo first — its answer goes to ssh, its Cancel is a Cancel — and only when Kermo

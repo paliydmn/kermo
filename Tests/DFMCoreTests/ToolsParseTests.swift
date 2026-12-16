@@ -296,3 +296,34 @@ private func parse(_ format: ToolFormat, _ text: String, _ change: (inout ToolPa
     #expect(cri.feed(Data("2026-10-30T10:00:00.1Z stdout F listening on :8080\n2026-10-30T10:00:01Z std".utf8)) == Data("listening on :8080\n".utf8))
     #expect(cri.feed(Data("err P half a line\nplain text\n".utf8)) == Data("half a line\nplain text\n".utf8))
 }
+
+/// System's CPU temperature (system.stream.sh's `sensors` and `temp`) on made-up /sys trees, by this Mac's awk: the
+/// hottest of the CPU's own sensors in °C, Tdie over Tctl, a thermal zone where no driver's hwmon is, never the board's
+/// acpitz — and none at all where the CPU has no sensor (a VM).
+@Test func systemTemperatureFromSys() throws {
+    let script = try String(contentsOf: ToolPreset.builtInFolder.appendingPathComponent("system.stream.sh"), encoding: .utf8)
+    let functions = try #require(script.range(of: "function rep(")).lowerBound..<(try #require(script.range(of: "\nBEGIN {")).lowerBound)
+    let program = script[functions] + "\nBEGIN { ctl = sprintf(\"[%c-%c%c]\", 1, 31, 127); sensors(root); out = \"\"; temp(); print out }\n"
+    func temp(_ files: [String: String]) throws -> String {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("dfm-temp-" + UUID().uuidString).path
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        for (path, text) in files {
+            try FileManager.default.createDirectory(atPath: root + "/sys/class/" + (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            try Data((text + "\n").utf8).write(to: URL(fileURLWithPath: root + "/sys/class/" + path))
+        }
+        let p = Process(), out = Pipe()
+        (p.executableURL, p.arguments, p.standardOutput) = (URL(fileURLWithPath: "/usr/bin/awk"), ["-v", "root=" + root, String(program)], out)
+        try p.run()
+        p.waitUntilExit()
+        return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .newlines)
+    }
+    let acpitz = ["hwmon/hwmon9/name": "acpitz", "hwmon/hwmon9/temp1_input": "90000"]
+    #expect(try temp(acpitz.merging(["hwmon/hwmon0/name": "coretemp", "hwmon/hwmon0/temp1_input": "54000", "hwmon/hwmon0/temp1_label": "Package id 0", "hwmon/hwmon0/temp1_crit": "100000",
+                                     "hwmon/hwmon1/name": "coretemp", "hwmon/hwmon1/temp1_input": "61000", "hwmon/hwmon1/temp1_label": "Package id 1", "hwmon/hwmon1/temp1_crit": "100000"]) { $1 })
+            == #","temp":{"cpu":61,"sensor":"coretemp","crit":100}"#, "two sockets: the hotter")
+    #expect(try temp(["hwmon/hwmon0/name": "k10temp", "hwmon/hwmon0/temp1_input": "80000", "hwmon/hwmon0/temp1_label": "Tctl",
+                      "hwmon/hwmon0/temp2_input": "53000", "hwmon/hwmon0/temp2_label": "Tdie"]) == #","temp":{"cpu":53,"sensor":"k10temp"}"#, "Tdie, not Tctl's offset")
+    #expect(try temp(["thermal/thermal_zone0/type": "acpitz", "thermal/thermal_zone0/temp": "90000",
+                      "thermal/thermal_zone1/type": "cpu-thermal", "thermal/thermal_zone1/temp": "47500"]) == #","temp":{"cpu":47.5,"sensor":"cpu-thermal"}"#)
+    #expect(try temp(acpitz) == "", "the board's sensor only: none")
+}
