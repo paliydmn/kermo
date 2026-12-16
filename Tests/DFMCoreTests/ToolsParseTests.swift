@@ -327,3 +327,17 @@ private func parse(_ format: ToolFormat, _ text: String, _ change: (inout ToolPa
                       "thermal/thermal_zone1/type": "cpu-thermal", "thermal/thermal_zone1/temp": "47500"]) == #","temp":{"cpu":47.5,"sensor":"cpu-thermal"}"#)
     #expect(try temp(acpitz) == "", "the board's sensor only: none")
 }
+
+/// Every built-in script parses as `sh` (`sh -n`): an apostrophe in a comment inside an awk program in single quotes
+/// ends the quote, and the whole script fails on the server (2.5's system.stream.sh: "Syntax error: word unexpected").
+@Test func builtInScriptsParseAsSh() throws {
+    let scripts = try FileManager.default.contentsOfDirectory(atPath: ToolPreset.builtInFolder.path).filter { $0.hasSuffix(".sh") }
+    #expect(scripts.contains("system.stream.sh"))
+    for name in scripts {
+        let p = Process(), err = Pipe()
+        (p.executableURL, p.arguments, p.standardError) = (URL(fileURLWithPath: "/bin/sh"), ["-n", ToolPreset.builtInFolder.appendingPathComponent(name).path], err)
+        try p.run()
+        p.waitUntilExit()
+        #expect(p.terminationStatus == 0, "\(name): \(String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))")
+    }
+}
