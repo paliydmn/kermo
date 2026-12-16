@@ -15,6 +15,8 @@ Release:
 
 ## [Unreleased]
 
+## [2.5] - 2026-12-16
+
 ### Added
 - **System** shows the CPU's temperature: a tile, a chart, a value in a server's menu bar item, and an alert at 85 °C for 10 minutes (95 °C for 2: critical). It is read from the CPU's own sensor (Intel coretemp, AMD k10temp, ARM boards' thermal zone) with nothing installed; a virtual server has none and shows no temperature. A metric's `unit` may be `°C`. → [Tools](docs/tools.md#watching-a-server)
 - **Menu bar** in a server's sheet: tick what its own menu bar item shows — CPU, Memory, Disk, CPU temperature. → [Servers](docs/servers.md#save-a-server)
@@ -620,7 +622,8 @@ The first public release. Kermo was previously called DFileManager; settings and
 - **Themes:** System, Midnight Commander, Far Manager and 10 more.
 - **`fm` command** to open folders from the shell.
 
-[Unreleased]: https://github.com/paliydmn/kermo/compare/v2.4...HEAD
+[Unreleased]: https://github.com/paliydmn/kermo/compare/v2.5...HEAD
+[2.5]: https://github.com/paliydmn/kermo/releases/tag/v2.5
 [2.4]: https://github.com/paliydmn/kermo/releases/tag/v2.4
 [2.3]: https://github.com/paliydmn/kermo/releases/tag/v2.3
 [2.2.1]: https://github.com/paliydmn/kermo/releases/tag/v2.2.1
