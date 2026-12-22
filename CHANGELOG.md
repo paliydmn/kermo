@@ -25,6 +25,9 @@ Release:
 - Local terminal tabs come back after a restart, in their folders; a shell starts when its tab is first shown.
 - A server's tab says its folder too: `web-01 · nginx` in the terminal, `nginx · web-01` in a panel.
 
+### Fixed
+- Tools: a watched server whose host key has changed, or that refuses because too many keys were offered, says **needs login** instead of being tried again and again. → [Tools](docs/tools.md)
+
 ## [2.5.1] - 2026-12-16
 
 ### Fixed

@@ -905,6 +905,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             guard tabs.contains(where: { $0 === tab }) else { login?.end(); return }
             guard !tab.byKermo, !(tab.auto && tab.view.lastInput > tab.began) else {   // Disconnect meanwhile; typed into a tab coming back: half a line would reach the new shell
                 login?.end()
+                tab.command = nil   // not run: nor by a ↩ later
                 ended(tab, status: -1)
                 return render()
             }

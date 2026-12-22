@@ -82,7 +82,7 @@ Each ↩ you type at a shell marks the line it was typed on, as in Terminal.app:
 
 A tab whose `ssh` ended stays, with what was on its screen, and says why. **↩** or its **Reconnect** button starts a new session in the same folder, ⎋ closes the tab.
 
-- **A dropped connection comes back by itself** (Wi-Fi changed, the Mac slept, the server restarted): the tab says *connection lost — reconnecting…* and its dot becomes a ring. Kermo tries five times, further and further apart, and only while this Mac has a network; a server's tabs share one try. **↩** tries now, **⎋** stops, and so does locking the screen.
+- **A dropped connection comes back by itself** (Wi-Fi changed, the Mac slept, the server restarted): the tab says *connection lost — reconnecting…* and its dot becomes a ring. Kermo tries five times, further and further apart, and only while this Mac has a network; a server's tabs share one try. **↩** tries now, **⎋** stops, and locking the screen ends the tries under way.
 - **It's a new session.** What ran in the old one has ended with it, unless it ran in tmux, screen or the like; the tab says `[new session on web-01 in /srv/app]`. Nothing is typed into it.
 - **Never by itself:** to a production server, as root, or to a server locked with Touch ID (unless you unlocked it within the last five minutes) — there you press ↩. Nor after `exit`, after Disconnect, when the login was never through, within three seconds of something typed in the tab, or a second time within a minute.
 - **It never asks for a password by itself:** only a key or a saved password is used. A server that refuses the login or shows another host key isn't tried again.

@@ -64,6 +64,21 @@ extension EditorWindowTests {
 @MainActor private func hosts(_ term: EmbeddedTerminal) -> [String] { term.groups.map { $0.pane.host ?? "shell" } }
 @MainActor private func tab(_ row: TabStrip, _ i: Int) -> SessionTab { row.layoutSubtreeIfNeeded(); return row.tabs.arrangedSubviews[i] as! SessionTab }
 
+/// A new title sets a tab's words and leaves the row's tabs as they are; moved, closed or another one chosen — made anew.
+@MainActor @Test func aTitleKeepsTheRowsTabs() {
+    let term = terminal(["a@x.invalid", "b@x.invalid", "c@x.invalid"]), row = term.strip
+    func words() -> [String] { row.tabs.arrangedSubviews.map { String(($0 as! SessionTab).attributedTitle.string.suffix(11)) } }
+    let made = row.tabs.arrangedSubviews
+    term.groups[1].name = "nightly-run"
+    term.render()
+    #expect(row.tabs.arrangedSubviews == made && words() == ["a@x.invalid", "nightly-run", "c@x.invalid"])
+    #expect(row.tabs.arrangedSubviews[1].menu?.title == "nightly-run")
+    term.moveTab(term.groups[1].id, to: 0)
+    term.groups[2].name = "third-tab-x"
+    term.render()
+    #expect(words() == ["nightly-run", "a@x.invalid", "third-tab-x"] && row.tabs.arrangedSubviews.map { ($0 as! SessionTab).id } == term.tabIDs)
+}
+
 /// The terminal's tabs under the mouse: a click chooses, a drag moves without choosing — the row made anew in the middle
 /// of it (a title) or not —, the middle button closes the tab it's on.
 @MainActor @Test func theMouseOnATerminalTab() {

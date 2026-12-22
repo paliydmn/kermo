@@ -156,10 +156,11 @@ extension TabStripHost {
             return item
         }
         // The same tabs, as for each title a program sets: their words only (20 made anew took 32 ms).
-        let same = current == self.current && items.count == self.items.count && zip(items, self.items).allSatisfy { $0.id == $1.id && $0.tint == $1.tint }
+        let made = tabs.arrangedSubviews.compactMap { $0 as? SessionTab }
+        let same = current == self.current && made.map(\.id) == items.map(\.id) && items.map(\.tint) == self.items.map(\.tint)
         (self.items, self.current) = (items, current)
         if same {
-            for (item, b) in zip(items, tabs.arrangedSubviews.compactMap { $0 as? SessionTab }) {
+            for (item, b) in zip(items, made) {
                 let title = PanelViewController.tabTitle(item.parts, current: item.id == current)
                 if b.attributedTitle != title { b.attributedTitle = title }
                 b.toolTip = item.tip
