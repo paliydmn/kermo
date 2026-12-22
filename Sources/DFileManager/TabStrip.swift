@@ -99,19 +99,21 @@ extension TabStripHost {
 /// The terminal's and a panel's row of tabs: they share its width, down to `least` each; past that the row scrolls, the
 /// current tab in view, and "+3" at its end says how many are out of sight and lists all. A drag moves a tab without
 /// choosing it — a server's would connect —, the middle button closes it.
-@MainActor final class TabStrip: NSStackView {
+@MainActor final class TabStrip: NSStackView, NSTextFieldDelegate {
     struct Item {
         let id: UUID
         /// A name after its marks; several: a terminal tab's panes.
         var parts: [(NSAttributedString?, String)]
         var tint: NSColor?
         var tip: String
+        var name: String { parts.map(\.1).joined(separator: " │ ") }
     }
     weak var host: TabStripHost?
     let tabs = NSStackView()
     let scroll = TabScroll()
     let more = NSButton(title: "", target: nil, action: nil)
     private let least: CGFloat
+    var numbered = false
     private var items: [Item] = [], current: UUID?
     /// The tab last scrolled into view, and the width then: a row made anew for a title leaves it where the wheel put it.
     private var revealed: (id: UUID?, width: CGFloat) = (nil, 0)
@@ -143,13 +145,22 @@ extension TabStripHost {
     }
     required init(coder: NSCoder) { fatalError("not from a nib") }
 
-    func show(_ items: [Item], current: UUID?) {
+    /// Two tabs of one name are told apart by a number: "web-01", "web-01 (2)".
+    func show(_ all: [Item], current: UUID?) {
+        var count: [String: Int] = [:]
+        let items = all.map { item in
+            var item = item
+            let n = count[item.name, default: 0] + 1
+            count[item.name] = n
+            if numbered, n > 1 { item.parts[item.parts.count - 1].1 += " (\(n))" }
+            return item
+        }
         (self.items, self.current) = (items, current)
         tabs.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (i, item) in items.enumerated() {
             let b = PanelViewController.tabButton(item.parts, tint: item.tint, tip: item.tip, index: i, current: item.id == current, target: self,
                                                   action: #selector(clicked(_:)), close: #selector(closeClicked(_:)), button: SessionTab(item.id, in: self))
-            let menu = LiveMenu(title: item.parts.map(\.1).joined(separator: " │ ")) { [weak self] in self?.host?.menu(for: item.id) ?? [] }
+            let menu = LiveMenu(title: item.name) { [weak self] in self?.host?.menu(for: item.id) ?? [] }
             menu.autoenablesItems = false
             b.menu = menu
             b.widthAnchor.constraint(greaterThanOrEqualToConstant: least).isActive = true
@@ -191,6 +202,8 @@ extension TabStripHost {
         more.setAccessibilityLabel("All Tabs, \(out) out of sight")
     }
 
+    private func button(_ id: UUID?) -> SessionTab? { tabs.arrangedSubviews.lazy.compactMap { $0 as? SessionTab }.first { $0.id == id } }
+
     @objc private func listTabs() {
         let menu = NSMenu()
         for item in items {
@@ -206,6 +219,46 @@ extension TabStripHost {
         }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: more.isFlipped ? more.bounds.maxY + 4 : -4), in: more)
     }
+
+    // MARK: Rename
+
+    /// The name field over a tab (tests answer it), and who waits for its end: the name, nil — as it was. Over the row,
+    /// not in it: titles make the row anew meanwhile.
+    private(set) var renaming: (field: NSTextField, done: (String?) -> Void)?
+    var isRenaming: Bool { renaming != nil }
+
+    func rename(_ id: UUID, from name: String, then done: @escaping (String?) -> Void) {
+        endRename(nil)
+        layoutSubtreeIfNeeded()
+        guard let tab = button(id) else { return }
+        tab.scrollToVisible(tab.bounds)
+        let field = NSTextField(string: name), r = convert(tab.bounds, from: tab)
+        (field.font, field.delegate) = (.systemFont(ofSize: NSFont.smallSystemFontSize), self)
+        field.setAccessibilityLabel("Tab Name")
+        let width = min(max(r.width, 160), bounds.width)
+        field.frame = NSRect(x: max(0, min(r.minX, bounds.width - width)), y: r.midY - 11, width: width, height: 22)
+        addSubview(field)
+        renaming = (field, done)
+        window?.makeFirstResponder(field)
+    }
+
+    func endRename(_ name: String?) {
+        guard let (field, done) = renaming else { return }
+        renaming = nil
+        field.removeFromSuperview()
+        done(name)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)): endRename(renaming?.field.stringValue)
+        case #selector(NSResponder.cancelOperation(_:)): endRename(nil)
+        default: return false
+        }
+        return true
+    }
+    /// A click elsewhere, Tab: as it was.
+    func controlTextDidEndEditing(_ n: Notification) { if n.object as? NSTextField === renaming?.field { endRename(nil) } }
 
     @objc private func clicked(_ b: NSButton) { if let t = b as? SessionTab { host?.tabChosen(t.id) } }   // VoiceOver's press
     @objc private func closeClicked(_ b: NSButton) { if let t = b.superview as? SessionTab { host?.closeTabs([t.id]) } }

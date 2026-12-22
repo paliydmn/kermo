@@ -1486,7 +1486,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     static let terminalCommands = ["view.terminal", "view.terminalFull", "tab.new", "tab.close", "term.split.right", "term.split.down", "term.mark.prev",
                                    "term.mark.next", "term.output.copy", "term.output.chat", "term.output.explain", "term.editor", "term.output.editor",
                                    "tab.next", "tab.prev", "editor.tab.left", "editor.tab.right", "editor.closeOthers", "editor.closeRight", "ssh.new", "go.connect", "cmdline.insert", "cmdline.insertPaths", "term.bigger", "term.smaller",
-                                   "view.sidebar", "ssh.reconnect", "server.disconnect", "term.join", "term.unsplit", "term.pane.left",
+                                   "view.sidebar", "ssh.reconnect", "server.disconnect", "term.rename", "term.join", "term.unsplit", "term.pane.left",
                                    "term.pane.right", "term.pane.up", "term.pane.down", "term.resize.left", "term.resize.right", "term.resize.up",
                                    "term.resize.down", "term.zoom", "ai.chat", "ai.add"] + (1...4).map { "panel.focus\($0)" }
 
@@ -1510,7 +1510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // A server panel: its SSH session (or a new one in this folder), never a local shell.
             guard let t = active.server else { window.makeFirstResponder(terminal.show(cwd: active.path)); return }   // a list's too
             if let tab = terminal.tabs.first(where: { $0.kind == .ssh(t.asUser) && $0.isRunning }) { terminal.select(tab.id) }
-            else { terminal.newSSH(t, command: active.remote.map { SSHCommand.shell(in: $0.dir) }) }
+            else { terminal.newSSH(t, in: active.remote?.dir) }
             window.makeFirstResponder(terminal.show())
         }
     }

@@ -21,6 +21,20 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         var exitStatus: Int32?    // set when the process's end was told (raw wait status; -1 = never started, `bySignal`)
         var reconnect: NSButton?
         var command: String?      // SSH: what to run instead of a login shell, once
+        /// The "deploy@web-01" its shell put first into its title: left out of the tab's name, which has the server
+        /// already. Only the session's first title counts: another one later is another login (an `ssh` onward, a
+        /// `sudo -i`) and stays. "": none, or a command ran first and the title may be that one's.
+        private(set) var home: String?
+        func began(plain: Bool) { (title, home) = ("", plain ? nil : "") }
+        func titled(_ new: String) {
+            if home == nil { home = Self.login(new)?.who ?? "" }
+            title = new
+        }
+        /// "deploy@web-01: ~/src" → who and what's after; nil: another kind of title.
+        static func login(_ title: String) -> (who: String, rest: String)? {
+            guard let colon = title.firstIndex(of: ":"), case let who = title[..<colon], who.contains("@"), !who.contains(where: \.isWhitespace) else { return nil }
+            return (String(who), title[title.index(after: colon)...].trimmingCharacters(in: .whitespaces))
+        }
         var cwd: String?          // the folder its shell last told (OSC 7); SSH: on the server
         var entering = false      // a `cd` typed and not seen done (`enter`): busy — a line now would run before it
         /// What happened in it while it wasn't shown (a tab behind another, a pane under a zoom): until it shows again.
@@ -156,12 +170,18 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         /// Where its shell is: what it told (OSC 7), else — a local shell — the kernel's word. An SSH tab's `ssh` runs
         /// here, so only what the server's shell told counts.
         var folder: String? { cwd ?? (host == nil ? shellCwd : nil) }
-        /// A local tab is named by its shell (OSC 0/2), else after its folder; an SSH tab after its server.
+        /// What its shell says of itself (OSC 0/2), `home` left out, a folder by its name; else its folder.
+        private var said: String? {
+            guard !title.isEmpty else { return folder.map(EmbeddedTerminal.folderName) }
+            guard let l = Self.login(title), l.who == home else { return title }
+            return l.rest.hasPrefix("/") || l.rest.hasPrefix("~") ? EmbeddedTerminal.folderName(l.rest) : l.rest.isEmpty ? nil : l.rest
+        }
+        /// "web-01 · nginx": an SSH tab's server first, whatever its shell says; a local tab's, what its shell says.
+        /// The title is the server's text: shown on one line, its bidi controls visible.
         var label: String {
-            switch kind {
-            case .shell: !title.isEmpty ? title : folder.map(EmbeddedTerminal.folderName) ?? "Shell"
-            case .ssh(let t): title.isEmpty ? "SSH · \(t.host)" : "SSH · \(t.host) · \(title)"
-            }
+            guard let target else { return (said ?? "Shell").listed }
+            let name = SavedServer.name(for: target)
+            return ([name] + [said].compactMap { $0 }.filter { $0 != "~" }).joined(separator: " · ").listed
         }
     }
 
@@ -170,6 +190,8 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     @MainActor
     final class Group {
         let id = UUID()
+        /// Rename…'s: over its panes' own names, till it's emptied. The tab's, not a session's.
+        var name: String?
         var panes: [Tab]
         var focused = 0             // the pane keys go to
         var vertical = true         // side by side (NSSplitView's word); false: one above another
@@ -180,7 +202,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         let stand = NSView()
         init(_ panes: [Tab]) { self.panes = panes }
         var pane: Tab { panes[min(focused, panes.count - 1)] }
-        var title: String { panes.map(\.label).joined(separator: " │ ") }
+        var title: String { name?.bidiVisible ?? panes.map(\.label).joined(separator: " │ ") }
     }
     nonisolated static let maxPanes = 4   // as many as file panels; past that a 13" screen has no room
     private static let minPane: CGFloat = 120
@@ -263,6 +285,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         topRow.setContentHuggingPriority(.defaultHigh, for: .vertical)
         container.isHidden = true
         strip.host = self
+        strip.numbered = true
         topRow.distribution = .fill
         topRow.spacing = 6
         topRow.addArrangedSubview(strip)
@@ -431,11 +454,12 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     func newShell(cwd: String) -> NSView { add(Tab(kind: .shell, view: makeView()), cwd: cwd) }
 
     /// `command`: run on the server instead of a plain login shell, the first time only (a reconnect gets a shell).
+    /// `dir`: that shell's folder.
     @discardableResult
-    func newSSH(_ target: SFTPTarget, command: String? = nil) -> NSView {
+    func newSSH(_ target: SFTPTarget, command: String? = nil, in dir: String? = nil) -> NSView {
         let tab = Tab(kind: .ssh(target.asUser), view: makeView())   // from a root panel too: a shell there is the user's
         tab.command = command
-        return add(tab, cwd: nil)
+        return add(tab, cwd: dir)
     }
 
     /// After a restart: SSH tabs come back disconnected, in their tabs; ↩ / Reconnect connects each.
@@ -481,11 +505,10 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         unzoom(g)
         if g.panes.count == 1 { g.vertical = vertical }
         let new = Tab(kind: t.kind, view: makeView())
-        if t.host != nil { new.command = t.cwd.map { SSHCommand.shell(in: $0) } }
         g.panes.insert(new, at: g.focused + 1)
         g.focused += 1
         arrange(g)
-        start(new, cwd: t.host == nil ? t.folder ?? NSHomeDirectory() : nil)
+        start(new, cwd: t.folder)
         focus()
     }
 
@@ -695,7 +718,10 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     }
     private static let environment = environment(ProcessInfo.processInfo.environment)
 
+    /// `cwd`: its shell's folder — on its server for an SSH tab —, else home.
     private func start(_ tab: Tab, cwd: String?) {
+        tab.began(plain: tab.command == nil)
+        if tab.host != nil, tab.command == nil { tab.command = cwd.map { SSHCommand.shell(in: $0) } }
         tab.exitStatus = nil
         tab.view.say("\u{1b}[?2004l")   // a dropped session's bracketed paste isn't the new one's (`takesText`)
         tab.cwd = nil
@@ -705,7 +731,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         case .shell:
             let shell = Self.loginShell
             launch(tab, shell, [], execName: "-" + (shell as NSString).lastPathComponent,   // leading "-" = login shell
-                   cwd: cwd)
+                   cwd: cwd ?? NSHomeDirectory())
         case .ssh(let t):
             // New, reconnect, restored: a locked server asks first (ServerLock); learned meanwhile, for production's marks.
             guard ServerLock.needsUnlock(t) else {
@@ -911,7 +937,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     /// ⌘K clears the tab, as in Terminal (not while a full-screen program — vim, less, mc — has it: theirs would shift). ↩ / ⎋ in a disconnected SSH tab reconnect / close it (its PTY is gone, so the
     /// keys would go nowhere). Any other key without ⌘ is on its way to the program: the view's marks see it (`typed`).
     func handleKey(_ e: NSEvent) -> Bool {
-        guard isShown, let t = current else { return false }
+        guard isShown, !strip.isRenaming, let t = current else { return false }   // the name field's keys are its own
         if Shortcut(event: e) == Shortcut("cmd+k") {
             if t.view.terminalInputStateSnapshot()?.isAlternateBuffer == true { return true }
             // The scrollback and every line above the cursor's go; the cursor's line (the prompt) moves to the top.
@@ -934,7 +960,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             if shows(t) { t.news = nil }
             t.view.watch(!shows(t) && t.news == nil)
         }
-        strip.isHidden = groups.count < 2 && group?.panes.count == 1 && current?.kind == .shell
+        strip.isHidden = groups.count < 2 && group?.panes.count == 1 && current?.kind == .shell && group?.name == nil && !strip.isRenaming
         rowSpace.isHidden = !strip.isHidden
         for b in topRow.arrangedSubviews.compactMap({ $0 as? NSButton }) {   // the row's buttons say their keys
             guard let id = b.identifier?.rawValue else { continue }
@@ -944,8 +970,9 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             b.setAccessibilityLabel(what)
         }
         strip.show(groups.map { g in
-            .init(id: g.id, parts: g.panes.map { (Self.lead($0), $0.label) }, tint: g.panes.count == 1 ? Self.tint(g.pane) : nil,
-                  tip: g.panes.map(Self.tip).joined(separator: "\n"))
+            let leads = g.panes.map(Self.lead)   // a name of the user's hides no server: each pane's state and chips stay
+            return .init(id: g.id, parts: g.name == nil ? zip(leads, g.panes).map { ($0, $1.label) } : leads.dropLast().map { ($0, "") } + [(leads.last!, g.title)],
+                         tint: g.panes.count == 1 ? Self.tint(g.pane) : nil, tip: g.panes.map(Self.tip).joined(separator: "\n"))
         }, current: group?.id)
         for (i, g) in groups.enumerated() {
             g.split.isHidden = i != index || g.zoomed != nil
@@ -985,7 +1012,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     }
     static func chips(_ t: Tab) -> [Chip] { t.target.map { Chip.of($0, root: $0.host.hasPrefix("root@")) } ?? [] }
     private static func tip(_ t: Tab) -> String {
-        (t.host.map { h in t.isRunning ? "ssh \(h)" : "ssh \(h) — disconnected" } ?? "Shell") + (t.news == .bell ? " — rang" : t.news == .output ? " — new output" : "")
+        (t.host.map { h in t.isRunning ? "ssh \(h)" : "ssh \(h) — disconnected" } ?? "Shell") + (t.title.isEmpty ? "" : " — " + t.title.listed) + (t.news == .bell ? " — rang" : t.news == .output ? " — new output" : "")
     }
     /// A production server's pane underlined in purple, a root login's in orange — as a panel's line.
     private static func tint(_ t: Tab) -> NSColor? { Chip.tint(chips(t)) }
@@ -1040,11 +1067,28 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         render()
     }
 
-    func tabDoubleClicked(_ id: UUID) {}
+    func tabDoubleClicked(_ id: UUID) { rename(id) }
+
+    /// Rename… (a double-click on a tab, its menu, ⇧⌘P for the shown one): a field over it. ↩ keeps the name, an empty
+    /// one gives the tab its own back; ⎋ or a click elsewhere changes nothing.
+    func rename(_ id: UUID? = nil) {
+        guard isShown, let g = id.map({ group($0) }) ?? group else { return NSSound.beep() }
+        strip.isHidden = false   // one shell shows no tabs
+        rowSpace.isHidden = true
+        strip.rename(g.id, from: g.name ?? g.title) { [weak self, weak g] name in
+            guard let self, let g else { return }
+            if let name {
+                let line = name.filter { !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } }.trimmingCharacters(in: .whitespacesAndNewlines)
+                g.name = line.isEmpty ? nil : String(line.prefix(80))
+            }
+            focus()
+        }
+    }
 
     func tabMenu(_ id: UUID) -> [NSMenuItem] {
         guard let g = group(id) else { return [] }
-        return [MenuAction.item("Duplicate Tab") { [weak self] in self?.duplicate(id) },
+        return [MenuAction.item("Rename…") { [weak self] in self?.rename(id) },
+                MenuAction.item("Duplicate Tab") { [weak self] in self?.duplicate(id) },
                 MenuAction.item("Join with Current Tab", on: joinable.contains { $0 === g }) { [weak self] in
                     if let self, let g = group(id) { join(g) }
                 }]
@@ -1058,10 +1102,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         groups.insert(g, at: i + 1)
         index = i + 1
         install(g)
-        for (t, was) in zip(g.panes, old.panes) {
-            if t.host != nil { t.command = was.cwd.map { SSHCommand.shell(in: $0) } }
-            start(t, cwd: t.host == nil ? was.folder ?? NSHomeDirectory() : nil)
-        }
+        for (t, was) in zip(g.panes, old.panes) { start(t, cwd: was.folder) }
         focus()
     }
 
@@ -1152,7 +1193,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
 
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
         guard let t = tabs.first(where: { $0.view === source }), t.title != title else { return }
-        t.title = title
+        t.titled(title)
         render()
     }
 

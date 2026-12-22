@@ -150,3 +150,76 @@ extension EditorWindowTests {
     panel.closeTabs(panel.tabs(besides: panel.tabIDs[2]))
     #expect(order() == ["b"] && panel.path.hasSuffix("/b"))
 }
+
+// MARK: - Names
+
+extension ServerLockTests {
+/// A terminal tab's name: its server's first, by the name it's saved under; then what its shell says, without the login
+/// it began with. Another login — further on, or as root — stays whole: that's where the keys go.
+@MainActor @Test func aTerminalTabIsNamedByItsServerAndFolder() {
+    var web = SavedServer(address: "deploy@192.0.2.10")!
+    web.name = "web-01"
+    ServerLock.servers = { [web] }
+    defer { ServerLock.servers = { [] } }
+    let term = terminal(["deploy@192.0.2.10"]), t = term.tabs[0]
+    func says(_ titles: [String], plain: Bool = true) -> String {
+        t.began(plain: plain)
+        titles.forEach(t.titled)
+        return t.label
+    }
+    #expect(says([]) == "web-01")
+    #expect(says(["deploy@web-01: ~"]) == "web-01")
+    #expect(says(["deploy@web-01: ~", "deploy@web-01: /etc/nginx"]) == "web-01 · nginx")
+    #expect(says(["deploy@web-01:~/src"]) == "web-01 · src")
+    #expect(says(["deploy@web-01: ~", "vim nginx.conf"]) == "web-01 · vim nginx.conf")
+    #expect(says(["deploy@web-01: ~", "root@db-01: ~"]) == "web-01 · root@db-01: ~", "an ssh onward")
+    #expect(says(["deploy@web-01: ~", "root@web-01: /root"]) == "web-01 · root@web-01: /root", "a sudo -i")
+    #expect(says(["make", "root@db-01: ~"]) == "web-01 · root@db-01: ~", "not the first title: not taken for home")
+    #expect(says(["root@db-01: ~"], plain: false) == "web-01 · root@db-01: ~", "a command ran first: it may have been an ssh")
+    #expect(says(["a\u{202E}b\u{7}\nc"]) == "web-01 · a⟨U+202E⟩b?␤c")
+}
+
+/// Rename: the name over the tab's own, its server's chips and state still before it; an empty one gives its own back;
+/// ⎋ changes nothing; titles coming meanwhile leave the field. Two tabs of one name are numbered.
+@MainActor @Test func renameATerminalTab() throws {
+    var prod = SavedServer(address: "me@x.invalid")!
+    (prod.name, prod.prod) = ("web-01", true)
+    ServerLock.servers = { [prod] }
+    defer { ServerLock.servers = { [] } }
+    let term = terminal(["me@x.invalid", "me@x.invalid"]), row = term.strip
+    func shown(_ i: Int) -> String { tab(row, i).attributedTitle.string.filter { $0 != "\u{FFFC}" }.trimmingCharacters(in: .whitespaces) }
+    func chips(_ i: Int) -> [String] {
+        var said: [String] = []
+        let t = tab(row, i).attributedTitle
+        t.enumerateAttribute(.attachment, in: NSRange(location: 0, length: t.length)) { a, _, _ in (a as? NSTextAttachment)?.image?.accessibilityDescription.map { said.append($0) } }
+        return said
+    }
+    #expect(shown(0) == "web-01" && shown(1) == "web-01 (2)")
+    func name(_ i: Int, _ s: String?) throws {
+        press(tab(row, i), clicks: 2)
+        let field = try #require(row.renaming?.field)
+        term.setTerminalTitle(source: term.tabs[0].view, title: "t\(Int.random(in: 0...1 << 30))")
+        #expect(row.renaming?.field === field && field.superview != nil, "a title meanwhile")
+        #expect(!term.handleKey(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                                 characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!), "⎋ is the field's, it closes no tab")
+        row.endRename(s)
+    }
+    try name(1, " API\u{7} logs ")
+    #expect(shown(1) == "API logs" && chips(1).contains("production") && chips(1).contains("disconnected") && term.groups[1].title == "API logs")
+    #expect(term.tabs[1].label == "web-01", "what questions name is the server still")
+    try name(1, nil)
+    #expect(shown(1) == "API logs")
+    try name(1, "  ")
+    #expect(term.groups[1].name == nil && shown(1) == "web-01")
+}
+}
+
+/// A panel's server tabs say the folder first, then the server by its saved name.
+@MainActor @Test func aPanelsServerTabIsNamedByItsFolder() {
+    let d = NSTemporaryDirectory(), t = SFTPTarget(host: "me@dfm-25.invalid")
+    let panel = PanelViewController(session: [Session.Tab(path: d), Session.Tab(path: d, server: t, dir: "/etc/nginx"), Session.Tab(path: d, server: t, dir: "/")], index: 0, showHidden: false)
+    panel.loadViewIfNeeded()
+    defer { panel.shutdown() }
+    let said = panel.tabBar.arrangedSubviews.map { ($0 as! NSButton).attributedTitle.string.filter { $0 != "\u{FFFC}" }.trimmingCharacters(in: .whitespaces) }
+    #expect(Array(said.dropFirst()) == ["nginx · me@dfm-25.invalid", "/ · me@dfm-25.invalid"])
+}

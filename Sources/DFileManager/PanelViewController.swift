@@ -2455,16 +2455,17 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     private func updateTabBar() {
         strip.isHidden = tabs.count < 2
+        // What tells them apart first: four folders of one server were "SFTP · web…" four times.
         strip.show(tabs.enumerated().map { i, t in
             let now = i == tabIndex
             if let l = now ? list : t.list {
                 let chips = Chip.of(l.source.target)
-                return .init(id: t.id, parts: [(Chip.text(chips), "\(SavedServer.name(for: l.source.target.asUser)) · \(l.source.title)".bidiVisible)],
+                return .init(id: t.id, parts: [(Chip.text(chips), "\(l.source.title) · \(SavedServer.name(for: l.source.target.asUser))".bidiVisible)],
                              tint: Chip.tint(chips), tip: "\(l.source.title) of \(l.source.target.shown)")
             }
             if let r = now ? remote ?? parked : t.remote ?? t.parked {
                 let name = r.dir == "/" ? "/" : (r.dir as NSString).lastPathComponent.bidiVisible, chips = Chip.of(r.target)
-                return .init(id: t.id, parts: [(Chip.text(chips), "SFTP · \(r.target.shown) · \(name)")], tint: Chip.tint(chips), tip: "\(r.target.shown):\(r.dir)")
+                return .init(id: t.id, parts: [(Chip.text(chips), "\(name) · \(SavedServer.name(for: r.target.asUser))")], tint: Chip.tint(chips), tip: "\(r.target.shown):\(r.dir)")
             }
             let p = now ? path : t.path
             return .init(id: t.id, parts: [(nil, p == "/" ? "/" : (p as NSString).lastPathComponent.bidiVisible)], tip: (p as NSString).abbreviatingWithTildeInPath)

@@ -80,8 +80,8 @@ extension AppDelegate {
         openSSH(target)
     }
 
-    func openSSH(_ target: SFTPTarget, command: String? = nil) {
-        let view = terminal.newSSH(target, command: command)
+    func openSSH(_ target: SFTPTarget, command: String? = nil, in dir: String? = nil) {
+        let view = terminal.newSSH(target, command: command, in: dir)
         window.makeFirstResponder(terminal.isShown ? view : terminal.show())   // opens the drawer if it was closed
     }
 

@@ -179,6 +179,7 @@ extension AppDelegate {
         cmd("term.split.down", "Split Terminal Down", ["cmd+shift+\\"], menu: "View/Tabs", group: 3, aliases: "pane above below") { app in
             if let h = app.editorKey { h.split(vertical: false) } else { app.terminal.split(vertical: false) }
         },
+        cmd("term.rename", "Rename Terminal Tab…", [], menu: "View/Tabs", group: 3, aliases: "name title") { $0.terminal.rename() },
         cmd("term.join", "Join Tab…", [], menu: "View/Tabs", group: 3, aliases: "split merge combine pane terminal") { $0.joinTerminalTab() },
         cmd("term.unsplit", "Move Pane to New Tab", [], menu: "View/Tabs", group: 3, aliases: "unsplit pane terminal") { $0.terminal.unsplit() },
         cmd("term.pane.left", "Focus Pane Left", ["cmd+opt+left"], aliases: "terminal split") { app in if let h = app.editorKey { h.focusPane(by: -1, vertical: true) } else { app.terminal.focusPane(by: -1, vertical: true) } },
