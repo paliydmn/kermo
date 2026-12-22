@@ -9,7 +9,7 @@ import SwiftTerm
 /// the current pane when it's a local shell: the active panel follows its `cd`, and goes to its folder when it hides;
 /// showing it again `cd`s it to the panel's.
 @MainActor
-final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSplitViewDelegate {
+final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSplitViewDelegate, TabStripHost {
     enum Kind: Equatable { case shell, ssh(SFTPTarget) }
 
     @MainActor
@@ -169,6 +169,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     /// follow it. One way only, as VS Code's.
     @MainActor
     final class Group {
+        let id = UUID()
         var panes: [Tab]
         var focused = 0             // the pane keys go to
         var vertical = true         // side by side (NSSplitView's word); false: one above another
@@ -205,7 +206,8 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     private var index = 0   // the current group
     private var closing: [Tab] = []   // killed, waiting for the process to go
     private let container = NSStackView()
-    let tabBar = NSStackView()   // internal: tests read it
+    let strip = TabStrip(least: 160)   // a state's dot, PROD and a server's name whole
+    var tabBar: NSStackView { strip.tabs }   // tests read it
     /// The tabs and, at their right end, Split, Maximize and Hide: each a command (`onCommand`), Hide `onHide`.
     private let topRow = NSStackView()
     private let content = NSView()
@@ -260,10 +262,10 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         content.setContentHuggingPriority(.init(1), for: .vertical)
         topRow.setContentHuggingPriority(.defaultHigh, for: .vertical)
         container.isHidden = true
-        tabBar.distribution = .fillEqually
-        tabBar.spacing = 2
+        strip.host = self
+        topRow.distribution = .fill
         topRow.spacing = 6
-        topRow.addArrangedSubview(tabBar)
+        topRow.addArrangedSubview(strip)
         rowSpace.setContentHuggingPriority(.init(1), for: .horizontal)
         topRow.addArrangedSubview(rowSpace)
         for (symbol, label, id) in [(Symbol.more, "Terminal", "term.more"), (.splitRight, "Split Terminal Right", "term.split.right"),
@@ -781,20 +783,22 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         focus()
     }
 
-    /// × on a tab of several panes: one question for all that would end, then each goes as `close` does. False: not
-    /// closed now — asked (the answer closes it), or nothing to close.
+    /// × on a tab of several panes, Close Other Tabs: one question for all that would end, then each goes as `close`
+    /// does. False: not closed now — asked (the answer closes them), or nothing to close.
     @discardableResult
-    func close(group g: Group) -> Bool {
-        guard g.panes.count > 1 else { return close(g.panes[0].id) }
-        let busy = g.panes.compactMap(\.busyWith)
+    func close(group g: Group) -> Bool { close(panes: g.panes) }
+    @discardableResult
+    private func close(panes: [Tab]) -> Bool {
+        guard panes.count > 1 else { return panes.first.map { close($0.id) } ?? false }
+        let busy = panes.compactMap(\.busyWith)
         let end: @MainActor () -> Void = { [unowned self] in
-            for t in g.panes {
+            for t in panes {
                 if hangUp(t) { closing.append(t) }
                 remove(t)
             }
         }
         guard busy.isEmpty else {
-            ask(Self.closeQuestion(g.panes, busy: busy), then: end)
+            ask(Self.closeQuestion(panes, busy: busy), then: end)
             return false
         }
         end()
@@ -930,8 +934,8 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             if shows(t) { t.news = nil }
             t.view.watch(!shows(t) && t.news == nil)
         }
-        tabBar.isHidden = groups.count < 2 && group?.panes.count == 1 && current?.kind == .shell
-        rowSpace.isHidden = !tabBar.isHidden
+        strip.isHidden = groups.count < 2 && group?.panes.count == 1 && current?.kind == .shell
+        rowSpace.isHidden = !strip.isHidden
         for b in topRow.arrangedSubviews.compactMap({ $0 as? NSButton }) {   // the row's buttons say their keys
             guard let id = b.identifier?.rawValue else { continue }
             let what = id == "view.terminal" ? "Hide Terminal" : id == "view.terminalFull" ? (isFull ? "Restore Terminal" : "Maximize Terminal")
@@ -939,18 +943,10 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             b.toolTip = what + (keyFor?(id).map { "  " + $0 } ?? "")
             b.setAccessibilityLabel(what)
         }
-        tabBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (i, g) in groups.enumerated() {
-            let b = PanelViewController.tabButton(g.panes.map { (Self.lead($0), $0.label) }, tint: g.panes.count == 1 ? Self.tint(g.pane) : nil,
-                                                  tip: g.panes.map(Self.tip).joined(separator: "\n"), index: i, current: i == index,
-                                                  target: self, action: #selector(tabClicked(_:)), close: #selector(closeClicked(_:)))
-            if i != index {
-                b.menu = NSMenu()
-                b.menu!.addItem(withTitle: "Join with Current Tab", action: #selector(joinClicked(_:)), keyEquivalent: "").tag = i
-                b.menu!.items.forEach { $0.target = self }
-            }
-            tabBar.addArrangedSubview(b)
-        }
+        strip.show(groups.map { g in
+            .init(id: g.id, parts: g.panes.map { (Self.lead($0), $0.label) }, tint: g.panes.count == 1 ? Self.tint(g.pane) : nil,
+                  tip: g.panes.map(Self.tip).joined(separator: "\n"))
+        }, current: group?.id)
         for (i, g) in groups.enumerated() {
             g.split.isHidden = i != index || g.zoomed != nil
             g.zoomed?.box.isHidden = i != index
@@ -1023,18 +1019,50 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         if isShown, let v = current?.view { v.window?.makeFirstResponder(v) }
     }
 
-    @objc private func tabClicked(_ sender: NSButton) {
-        guard groups.indices.contains(sender.tag) else { return }
-        index = sender.tag
+    // MARK: The row of tabs (`TabStrip`)
+
+    var tabIDs: [UUID] { groups.map(\.id) }
+    var tabShown: UUID? { group?.id }
+    private func group(_ id: UUID) -> Group? { groups.first { $0.id == id } }
+
+    func tabChosen(_ id: UUID) {
+        guard let i = groups.firstIndex(where: { $0.id == id }) else { return }
+        index = i
         focus()
     }
 
-    @objc private func closeClicked(_ sender: NSButton) {
-        if groups.indices.contains(sender.tag) { close(group: groups[sender.tag]) }
+    func closeTabs(_ ids: [UUID]) { close(panes: groups.filter { ids.contains($0.id) }.flatMap(\.panes)) }
+
+    func moveTab(_ id: UUID, to i: Int) {
+        guard let from = groups.firstIndex(where: { $0.id == id }), groups.indices.contains(i), let shown = group else { return }
+        groups.insert(groups.remove(at: from), at: i)
+        index = groups.firstIndex { $0 === shown }!
+        render()
     }
 
-    @objc private func joinClicked(_ sender: NSMenuItem) {
-        if groups.indices.contains(sender.tag) { join(groups[sender.tag]) }
+    func tabDoubleClicked(_ id: UUID) {}
+
+    func tabMenu(_ id: UUID) -> [NSMenuItem] {
+        guard let g = group(id) else { return [] }
+        return [MenuAction.item("Duplicate Tab") { [weak self] in self?.duplicate(id) },
+                MenuAction.item("Join with Current Tab", on: joinable.contains { $0 === g }) { [weak self] in
+                    if let self, let g = group(id) { join(g) }
+                }]
+    }
+
+    /// Duplicate Tab: its panes again in a tab after it — a new session each, where that one's shell is (as `split`).
+    func duplicate(_ id: UUID) {
+        guard let i = groups.firstIndex(where: { $0.id == id }) else { return }
+        let old = groups[i], g = Group(old.panes.map { Tab(kind: $0.kind, view: makeView()) })
+        g.vertical = old.vertical
+        groups.insert(g, at: i + 1)
+        index = i + 1
+        install(g)
+        for (t, was) in zip(g.panes, old.panes) {
+            if t.host != nil { t.command = was.cwd.map { SSHCommand.shell(in: $0) } }
+            start(t, cwd: t.host == nil ? was.folder ?? NSHomeDirectory() : nil)
+        }
+        focus()
     }
 
     // A header's: the current tab's panes (only its headers show).

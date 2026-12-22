@@ -4,7 +4,7 @@ import Quartz
 import UniformTypeIdentifiers
 
 @MainActor
-final class PanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
+final class PanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate, TabStripHost {
     private(set) var path: String
     var showHidden: Bool { didSet { applyView(select: currentName) } }
     /// Permissions, Owner and Group columns (View ▸ Permissions & Owner); in a narrow panel they stay longer than Size and Modified.
@@ -79,7 +79,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     private var peeked: URL?   // the file `textPeek` shows: shown again (a re-list), it keeps its scroll
     var peekedText: String? { textPeek?.isHidden == false ? textPeek?.textView.string : nil }   // tests
 
-    let tabBar = NSStackView()   // one button per tab, each with a close × (internal: tests read it)
+    let strip = TabStrip(least: 118)   // one button per tab, each with a close ×
+    var tabBar: NSStackView { strip.tabs }   // tests read it
     let pathBar = PathBar()   // internal: tests click its crumbs
     private var pathField: NSTextField { pathBar.field }
     /// With 3–4 panels, at the end of the path bar of the one F5/F6 go to (`isTarget`).
@@ -486,8 +487,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         scroll.verticalScroller = ThemeScroller()
         scroll.hasVerticalScroller = true
 
-        tabBar.distribution = .fillEqually
-        tabBar.spacing = 2
+        strip.host = self
 
         for f in [pathField, filterField] {
             f.isBordered = false
@@ -534,7 +534,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             onTransfer?(items, endpoint, dir, operation == .move)
             return true
         }
-        header = Self.column([tabBar, pathBar])
+        header = Self.column([strip, pathBar])
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isHidden = true
@@ -2297,15 +2297,47 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         loadTab()
     }
 
-    @objc private func tabClicked(_ sender: NSButton) {
-        switchTab(to: sender.tag)
-        updateTabBar()   // clicking the current tab toggled its button off
+    // MARK: The row of tabs (`TabStrip`)
+
+    var tabIDs: [UUID] { tabs.map(\.id) }
+    var tabShown: UUID? { tabs[tabIndex].id }
+
+    func tabChosen(_ id: UUID) {
+        showTab(id)
+        updateTabBar()   // a VoiceOver press on the current tab toggled its button off
         view.window?.makeFirstResponder(table)
     }
 
-    @objc private func closeTabClicked(_ sender: NSButton) {
-        closeTab(at: sender.tag)
+    /// The shown one last: the others go without loading a tab each.
+    func closeTabs(_ ids: [UUID]) {
+        for id in ids.filter({ $0 != tabShown }) + ids.filter({ $0 == tabShown }) { closeTab(at: tabs.firstIndex { $0.id == id }) }
         view.window?.makeFirstResponder(table)
+    }
+
+    func moveTab(_ id: UUID, to i: Int) {
+        guard let from = tabs.firstIndex(where: { $0.id == id }), tabs.indices.contains(i), let shown = tabShown else { return }
+        tabs.insert(tabs.remove(at: from), at: i)
+        tabIndex = tabs.firstIndex { $0.id == shown }!
+        updateTabBar()
+        onPathChange?()   // saves the session
+    }
+
+    func tabDoubleClicked(_ id: UUID) {}
+
+    func tabMenu(_ id: UUID) -> [NSMenuItem] {
+        guard let i = tabs.firstIndex(where: { $0.id == id }) else { return [] }
+        let now = i == tabIndex, t = tabs[i], server = now ? remote ?? parked : t.remote ?? t.parked
+        let dir: String? = (now ? list : t.list) != nil || t.place != nil ? nil : server?.dir ?? (now ? path : t.path)   // a list isn't a folder
+        return [MenuAction.item("Duplicate Tab") { [weak self] in
+                    guard let self, showTab(id) else { return }
+                    newTab()
+                    view.window?.makeFirstResponder(table)
+                },
+                MenuAction.item("Open in Other Panel", on: dir != nil && onOpenInOther != nil) { [weak self] in self?.onOpenInOther?(dir!, server?.target) },
+                MenuAction.item("Copy Path", on: dir != nil) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(dir!, forType: .string)
+                }]
     }
 
     private func saveTab() {
@@ -2422,26 +2454,21 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     }
 
     private func updateTabBar() {
-        tabBar.isHidden = tabs.count < 2
-        tabBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (i, t) in tabs.enumerated() {
-            if let l = i == tabIndex ? list : t.list {
+        strip.isHidden = tabs.count < 2
+        strip.show(tabs.enumerated().map { i, t in
+            let now = i == tabIndex
+            if let l = now ? list : t.list {
                 let chips = Chip.of(l.source.target)
-                tabBar.addArrangedSubview(Self.tabButton("\(SavedServer.name(for: l.source.target.asUser)) · \(l.source.title)".bidiVisible, lead: Chip.text(chips),
-                                                         tint: Chip.tint(chips), tip: "\(l.source.title) of \(l.source.target.shown)", index: i, current: i == tabIndex,
-                                                         target: self, action: #selector(tabClicked(_:)), close: #selector(closeTabClicked(_:))))
-                continue
+                return .init(id: t.id, parts: [(Chip.text(chips), "\(SavedServer.name(for: l.source.target.asUser)) · \(l.source.title)".bidiVisible)],
+                             tint: Chip.tint(chips), tip: "\(l.source.title) of \(l.source.target.shown)")
             }
-            if let r = i == tabIndex ? remote ?? parked : t.remote ?? t.parked {
+            if let r = now ? remote ?? parked : t.remote ?? t.parked {
                 let name = r.dir == "/" ? "/" : (r.dir as NSString).lastPathComponent.bidiVisible, chips = Chip.of(r.target)
-                tabBar.addArrangedSubview(Self.tabButton("SFTP · \(r.target.shown) · \(name)", lead: Chip.text(chips), tint: Chip.tint(chips), tip: "\(r.target.shown):\(r.dir)",
-                                                         index: i, current: i == tabIndex, target: self, action: #selector(tabClicked(_:)), close: #selector(closeTabClicked(_:))))
-                continue
+                return .init(id: t.id, parts: [(Chip.text(chips), "SFTP · \(r.target.shown) · \(name)")], tint: Chip.tint(chips), tip: "\(r.target.shown):\(r.dir)")
             }
-            let p = i == tabIndex ? path : t.path
-            tabBar.addArrangedSubview(Self.tabButton(p == "/" ? "/" : (p as NSString).lastPathComponent.bidiVisible, tip: (p as NSString).abbreviatingWithTildeInPath, index: i,
-                                                     current: i == tabIndex, target: self, action: #selector(tabClicked(_:)), close: #selector(closeTabClicked(_:))))
-        }
+            let p = now ? path : t.path
+            return .init(id: t.id, parts: [(nil, p == "/" ? "/" : (p as NSString).lastPathComponent.bidiVisible)], tip: (p as NSString).abbreviatingWithTildeInPath)
+        }, current: tabShown)
     }
 
     /// A tab: `action` on click, `close` on its × (both get the button with `tag` = index). The terminal's tabs use it too.

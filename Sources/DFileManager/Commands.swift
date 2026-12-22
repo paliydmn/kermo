@@ -133,15 +133,19 @@ extension AppDelegate {
         cmd("tab.prev", "Previous Tab", ["ctrl+shift+tab", "cmd+shift+["], menu: "View/Tabs", group: 2) { app in
             if let h = app.editorKey { h.switchTab(by: -1) } else if app.terminalActive { app.terminal.switchTab(by: -1) } else { app.active.switchTab(by: -1) }
         },
-        // The editor window's own: no keys of their own but Close Editor Window's.
-        cmd("editor.tab.left", "Move Tab Left", [], menu: "View/Tabs", group: 2, aliases: "editor reorder") { $0.editorKey?.moveTab(by: -1) },
-        cmd("editor.tab.right", "Move Tab Right", [], menu: "View/Tabs", group: 2, aliases: "editor reorder") { $0.editorKey?.moveTab(by: 1) },
-        cmd("editor.tabs", "All Tabs…", [], menu: "View/Tabs", group: 2, aliases: "editor list documents") { $0.editorKey?.allTabs() },
-        cmd("editor.closeOthers", "Close Other Tabs", [], menu: "View/Tabs", group: 2, aliases: "editor close all but") { app in
-            if let h = app.editorKey, let a = h.active { h.closeOthers(than: a) }
+        // No keys of their own; as those above, where the keys go (`tabRow`: the terminal's or the panel's).
+        cmd("editor.tab.left", "Move Tab Left", [], menu: "View/Tabs", group: 2, aliases: "reorder") { app in
+            if let h = app.editorKey { h.moveTab(by: -1) } else { app.tabRow.moveTab(by: -1) }
         },
-        cmd("editor.closeRight", "Close Tabs to the Right", [], menu: "View/Tabs", group: 2, aliases: "editor close") { app in
-            if let h = app.editorKey, let a = h.active { h.closeRight(of: a) }
+        cmd("editor.tab.right", "Move Tab Right", [], menu: "View/Tabs", group: 2, aliases: "reorder") { app in
+            if let h = app.editorKey { h.moveTab(by: 1) } else { app.tabRow.moveTab(by: 1) }
+        },
+        cmd("editor.tabs", "All Tabs…", [], menu: "View/Tabs", group: 2, aliases: "editor list documents") { $0.editorKey?.allTabs() },
+        cmd("editor.closeOthers", "Close Other Tabs", [], menu: "View/Tabs", group: 2, aliases: "close all but") { app in
+            if let h = app.editorKey { h.active.map { h.closeOthers(than: $0) } } else { app.tabRow.closeOtherTabs() }
+        },
+        cmd("editor.closeRight", "Close Tabs to the Right", [], menu: "View/Tabs", group: 2, aliases: "close") { app in
+            if let h = app.editorKey { h.active.map { h.closeRight(of: $0) } } else { app.tabRow.closeTabsRight() }
         },
         // The editor window's two panes: ⌘\ and ⇧⌘\ split it (`editorTitles`), these move a tab across or join them.
         cmd("editor.moveToPane", "Move to Other Pane", [], menu: "View/Tabs", group: 2, aliases: "editor split pane move") { app in
