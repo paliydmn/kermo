@@ -19,15 +19,28 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         let view: DropTerminalView
         var title = ""            // set by the remote / local shell (OSC 0/2)
         var exitStatus: Int32?    // set when the process's end was told (raw wait status; -1 = never started, `bySignal`)
-        var reconnect: NSButton?
+        var reconnect: NSButton?, reconnectAll: NSButton?
+        /// Its ssh: logged in (and when, uptime); ended by Kermo (Disconnect, a close); started, by itself after a drop.
+        var loggedIn = false { didSet { loggedInAt = loggedIn ? ProcessInfo.processInfo.systemUptime : .infinity } }
+        private var loggedInAt = TimeInterval.infinity
+        var byKermo = false, began: TimeInterval = 0, auto = false
+        /// The folder its session was started in, if one was asked for.
+        var asked: String?
+        /// Dropped, and Kermo is trying to log in again (`retry`).
+        var retrying = false
+        /// Sessions on its server that start once it's logged in (`reconnectAll`).
+        var followers: [Tab] = []
+        /// A command waited for (`toggleNotify`).
+        var awaited: Awaited?
         var command: String?      // SSH: what to run instead of a login shell, once
         /// The "deploy@web-01" its shell put first into its title: left out of the tab's name, which has the server
         /// already. Only the session's first title counts: another one later is another login (an `ssh` onward, a
-        /// `sudo -i`) and stays. "": none, or a command ran first and the title may be that one's.
+        /// `sudo -i`) and stays. "": none, or a command ran first and the title may be that one's — a local shell not at
+        /// its prompt (an `ssh` in it), something typed in an SSH session since its login.
         private(set) var home: String?
-        func began(plain: Bool) { (title, home) = ("", plain ? nil : "") }
+        func titles(plain: Bool) { (title, home) = ("", plain ? nil : "") }
         func titled(_ new: String) {
-            if home == nil { home = Self.login(new)?.who ?? "" }
+            if home == nil { home = (host == nil ? isAtPrompt : view.lastInput < loggedInAt) ? Self.login(new)?.who ?? "" : "" }
             title = new
         }
         /// "deploy@web-01: ~/src" → who and what's after; nil: another kind of title.
@@ -170,9 +183,13 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
             return withUnsafeBytes(of: info.pvi_cdir.vip_path) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
         }
-        /// Where its shell is: what it told (OSC 7), else — a local shell — the kernel's word. An SSH tab's `ssh` runs
-        /// here, so only what the server's shell told counts.
-        var folder: String? { cwd ?? waiting ?? (host == nil ? shellCwd : nil) }
+        /// Where its shell is. A local one: the kernel's word (a shell tells of a `cd` at its next prompt only) — not in
+        /// its first second: between the fork and the shell that's Kermo's own folder. An SSH tab's `ssh` runs here, so
+        /// there only what the server's shell told (OSC 7) counts.
+        var folder: String? {
+            guard host == nil else { return cwd }
+            return waiting ?? (ProcessInfo.processInfo.systemUptime - began < 1 ? asked : nil) ?? shellCwd ?? cwd
+        }
         /// What its shell says of itself (OSC 0/2), `home` left out, a folder by its name; else its folder.
         private var said: String? {
             guard !title.isEmpty else { return folder.map(EmbeddedTerminal.folderName) }
@@ -221,7 +238,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         var name: String?
         @MainActor init(_ g: Group, _ panes: [Tab]) {
             (vertical, name) = (g.vertical, panes.count == g.panes.count ? g.name : nil)
-            self.panes = panes.map { Pane(server: $0.target, folder: $0.folder) }
+            self.panes = panes.map { Pane(server: $0.target, folder: $0.folder ?? $0.asked) }
         }
         init(_ s: SavedGroup) { (vertical, panes) = (s.vertical, s.panes.map { Pane(server: $0) }) }
     }
@@ -242,7 +259,6 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         var vertical: Bool
         var panes: [SFTPTarget]
     }
-    var saved: [SavedGroup] { savedTabs.ssh }
 
     /// "/Users/me/src/a b" → "a b", the home folder → "~", "/" → "/".
     nonisolated static func folderName(_ path: String) -> String { ((path as NSString).abbreviatingWithTildeInPath as NSString).lastPathComponent }
@@ -251,6 +267,11 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     /// Every session, tab by tab, pane by pane.
     var tabs: [Tab] { groups.flatMap(\.panes) }
     private var index = 0   // the current group
+    /// The servers a dropped session is being logged in to again (`retry`): each one's way to stop.
+    var retries: [String: CancelFlag] = [:]
+    /// Kermo is in front with its main window (tests: theirs).
+    var inFront: @MainActor () -> Bool = { NSApp.isActive }
+    var onNotify: ((Tab) -> Void)?
     private var closing: [Tab] = []   // killed, waiting for the process to go
     private let container = NSStackView()
     let strip = TabStrip(least: 160)   // a state's dot, PROD and a server's name whole
@@ -458,7 +479,12 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             // Typed ahead: the pty holds it until the shell reads — the first prompt is unknowable (the child is the foreground
             // group from forkpty on, .zshrc still running). A .zshrc that flushes input loses it: a known limit.
             shell(in: cwd)
-            current!.view.type(line + "\r")
+            let t = current!
+            Task {   // not in the folder the shell ends up in if `cwd` is gone: an `rm *` there. Off the main thread: a share that doesn't answer
+                let there = await Blocking.run { Self.isFolder(cwd) }
+                if there { t.view.type(line + "\r") }
+                else { t.view.say("[\(cwd.listed) is gone: not run]\r\n") }
+            }
         }
         return show()
     }
@@ -469,6 +495,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     /// name into vim's `:e ` is wanted too.
     func insert(_ text: String, on target: SFTPTarget?) -> Bool {
         guard let t = current, t.isRunning, t.target == target?.asUser, ShellContext.isTypeable(text) else { return false }
+        t.view.noteInput()
         t.view.send(txt: text)
         return true
     }
@@ -478,21 +505,33 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     /// A shell started in `cwd`, shown: a tab back from a restart if there's one not started yet — that folder's, the
     /// current one, any —, so they don't pile up; else a new tab.
     func shell(in cwd: String) {
-        let waiting = tabs.filter { $0.waiting != nil }, real = Self.real(cwd)
-        guard let t = waiting.first(where: { Self.real($0.waiting!) == real }) ?? waiting.first(where: { $0 === current }) ?? waiting.first else {
+        let waiting = tabs.filter { $0.waiting != nil }   // compared as text: `realpath` would touch each one's disk
+        guard let t = waiting.first(where: { $0.waiting == cwd }) ?? waiting.first(where: { $0 === current }) ?? waiting.first else {
             newShell(cwd: cwd)
             return
         }
+        t.waiting = nil
+        start(t, cwd: cwd)
         reveal(t)
-        t.waiting = cwd
-        wake(t)
         focus()
     }
 
+    /// Starts a restored or reopened shell, its tab shown: in its folder, or the nearest above it still there — looked
+    /// for off the main thread: it may be on a share that doesn't answer.
     private func wake(_ t: Tab) {
         guard let dir = t.waiting else { return }
-        t.waiting = nil
-        start(t, cwd: dir)
+        Task {
+            let there = await Blocking.run { Self.isFolder(dir) ? dir : PanelViewController.nearestFolder(above: dir) }
+            guard t.waiting == dir, tabs.contains(where: { $0 === t }) else { return }   // started meanwhile, or closed
+            t.waiting = nil
+            if there != dir { t.view.say("[\(dir.listed) is gone: this is \(there.listed)]\r\n") }
+            start(t, cwd: there)
+            render()
+        }
+    }
+    nonisolated static func isFolder(_ path: String) -> Bool {
+        var dir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &dir) && dir.boolValue
     }
 
     @discardableResult
@@ -535,7 +574,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     private func open(_ s: SavedTab, at i: Int) {
         let g = insert(s, at: i)
         index = groups.firstIndex { $0 === g }!
-        for (t, p) in zip(g.panes, s.panes) { start(t, cwd: p.folder) }
+        for (t, p) in zip(g.panes, s.panes) { if t.host == nil { t.waiting = p.folder ?? NSHomeDirectory() } else { start(t, cwd: p.folder) } }
         focus()
     }
 
@@ -808,23 +847,25 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     private static let environment = environment(ProcessInfo.processInfo.environment)
 
     /// `cwd`: its shell's folder — on its server for an SSH tab —, else home.
-    private func start(_ tab: Tab, cwd: String?) {
-        tab.began(plain: tab.command == nil)
+    /// `auto`: after a drop, by itself — nothing is asked, in the tab neither.
+    func start(_ tab: Tab, cwd: String?, auto: Bool = false) {
+        tab.titles(plain: tab.command == nil)
+        (tab.loggedIn, tab.byKermo, tab.auto, tab.began) = (false, false, auto, ProcessInfo.processInfo.systemUptime)
         if tab.host != nil, tab.command == nil { tab.command = cwd.map { SSHCommand.shell(in: $0) } }
         tab.exitStatus = nil
         tab.view.say("\u{1b}[?2004l")   // a dropped session's bracketed paste isn't the new one's (`takesText`)
-        tab.cwd = nil
-        tab.reconnect?.removeFromSuperview()
-        tab.reconnect = nil
+        (tab.cwd, tab.asked) = (nil, cwd)
+        withdraw(tab)
         switch tab.kind {
         case .shell:
             let shell = Self.loginShell
-            var dir = cwd ?? NSHomeDirectory(), there: ObjCBool = false
-            while dir != "/", !(FileManager.default.fileExists(atPath: dir, isDirectory: &there) && there.boolValue) { dir = (dir as NSString).deletingLastPathComponent }
-            if let cwd, dir != cwd { tab.view.say("[\(cwd.listed) is gone: this is \(dir.listed)]\r\n") }
             launch(tab, shell, [], execName: "-" + (shell as NSString).lastPathComponent,   // leading "-" = login shell
-                   cwd: dir)
+                   cwd: cwd ?? NSHomeDirectory())
         case .ssh(let t):
+            if auto {
+                guard !ServerLock.needsUnlock(t) else { return ended(tab, status: -1) }
+                return startSSH(tab, t)
+            }
             // New, reconnect, restored: a locked server asks first (ServerLock); learned meanwhile, for production's marks.
             guard ServerLock.needsUnlock(t) else {
                 Task { await ServerLock.learn([t]) }
@@ -860,17 +901,23 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             let login = await Blocking.run { SFTP.beginLogin(t, cancel: nil) }
             guard tabs.contains(where: { $0 === tab }) else { login?.end(); return }
             SFTP.noteMaster(t)   // ControlMaster=auto: this ssh may become the shared connection
-            launch(tab, "/usr/bin/ssh", SSHCommand.arguments(t, command: tab.command), cwd: NSHomeDirectory())
+            launch(tab, "/usr/bin/ssh", (tab.auto ? ["-o", "BatchMode=yes"] : []) + SSHCommand.arguments(t, command: tab.command), cwd: NSHomeDirectory())
             tab.command = nil
             render()   // its tab was drawn before ssh ran: off till the next redraw (D-104)
             let pid = tab.view.process?.shellPid ?? 0
             Task.detached {   // its login: until the connection is shared, or the ssh is gone
-                var tries = 0
-                while tries < 240, pid > 0, kill(pid, 0) == 0, !SFTP.isConnected(t) {
+                var tries = 0, up = false
+                while tries < 240, pid > 0, kill(pid, 0) == 0 {
+                    up = SFTP.isConnected(t)
+                    if up { break }
                     tries += 1
                     try? await Task.sleep(for: .milliseconds(500))
                 }
                 login?.end()
+                guard up else { return }
+                await MainActor.run { [weak self] in
+                    if tab.isRunning, tab.view.process?.shellPid == pid { self?.loggedIn(tab) }
+                }
             }
         }
     }
@@ -904,13 +951,12 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     /// × on a tab of several panes, Close Other Tabs: one question for all that would end, then each goes as `close`
     /// does. False: not closed now — asked (the answer closes them), or nothing to close.
     @discardableResult
-    func close(group g: Group) -> Bool { close(panes: g.panes) }
-    @discardableResult
     private func close(panes: [Tab]) -> Bool {
         guard panes.count > 1 else { return panes.first.map { close($0.id) } ?? false }
         let busy = panes.compactMap(\.busyWith)
         let end: @MainActor () -> Void = { [unowned self] in
             remember(panes)
+            panes.forEach { $0.waiting = nil }   // current for a moment as the others go: not started for that
             for t in panes {
                 if hangUp(t) { closing.append(t) }
                 remove(t)
@@ -924,11 +970,11 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         return true
     }
 
-    /// "Close 3 sessions?": PROD / ROOT as one pane's question has it (↩ is Cancel there); two panes on one server, one line.
+    /// "Close 3 sessions?": PROD / ROOT if any of them is (↩ is Cancel then); two panes on one server, one line.
     static func closeQuestion(_ panes: [Tab], busy: [String]) -> Confirm {
         var c = Confirm("Close \(panes.count) sessions?", action: "Close")
-        let place = panes.first { tint($0) != nil } ?? panes[0]
-        (c.chips, c.place) = (chips(place), place.target.map(SavedServer.name(for:)) ?? "")
+        c.chips = Chip.allCases.filter { chip in panes.contains { chips($0).contains(chip) } }
+        c.place = panes.compactMap { $0.target.map(SavedServer.name(for:)) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ")
         let what = busy.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         (c.items, c.note) = (what.map { Confirm.Item(name: $0) }, "Anything running in them ends.")
         return c
@@ -973,6 +1019,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     /// SIGHUP, and SIGKILL to the whole process group if it's still there after 2 s. False if nothing ran.
     @discardableResult
     private func hangUp(_ tab: Tab) -> Bool {
+        tab.byKermo = true
         guard tab.isRunning, let pid = tab.view.process?.shellPid, pid > 0 else { return false }
         kill(pid, SIGHUP)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
@@ -986,6 +1033,8 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
 
     /// The pane goes; the focus to the one taking its place (the one before it, for the last). Its tab goes with its last pane.
     private func remove(_ tab: Tab) {
+        stopRetrying(tab)
+        tab.awaited = nil
         guard let gi = groups.firstIndex(where: { $0.panes.contains { $0 === tab } }) else { return }
         let g = groups[gi]
         unzoom(g)
@@ -1013,8 +1062,8 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     /// Reconnects the current SSH tab (or the one given) once its `ssh`'s end was told — not while it logs in or runs.
     func reconnect(_ id: UUID? = nil) {
         guard let tab = id.map({ i in tabs.first { $0.id == i } }) ?? current, tab.host != nil, tab.exitStatus != nil else { return NSSound.beep() }
-        tab.view.say("\r\n")
-        start(tab, cwd: tab.cwd)
+        stopRetrying(tab)
+        again(tab)
         render()
     }
 
@@ -1042,17 +1091,24 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         }
         if t.host != nil, !t.isRunning, !t.view.findBarHasKeys,   // ↩ and ⎋ in the find bar are the bar's
            e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, [36, 76, 53].contains(e.keyCode) {
-            if e.keyCode == 53 { close(t.id) } else { reconnect() }
+            if e.keyCode != 53 { reconnect() } else if t.retrying {   // ⎋ first stops it, then closes the tab
+                stopRetrying(t)
+                offer(t, why: "Not connected")
+                render()
+            } else { close(t.id) }
             return true
         }
         if !e.modifierFlags.contains(.command) { t.view.typed(e) }
         return false
     }
 
-    private func render() {
+    func render() {
+        let off = disconnected.count
         for t in tabs {   // what shows has no news; what doesn't is watched for its first output
             if shows(t) { t.news = nil }
             t.view.watch(!shows(t) && t.news == nil)
+            t.reconnectAll?.isHidden = off < 2
+            t.reconnectAll?.title = "Reconnect All (\(off))"
         }
         strip.isHidden = groups.count < 2 && group?.panes.count == 1 && current?.kind == .shell && group?.name == nil && !strip.isRenaming
         rowSpace.isHidden = !strip.isHidden
@@ -1099,15 +1155,15 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         case .bell: Symbol.bell.text(Palette.warn, font: font, label: "rang")
         case nil: nil
         }
-        guard t.host != nil else { return news }
-        let s = NSMutableAttributedString(attributedString: news.map { n in let m = NSMutableAttributedString(attributedString: n); m.append(NSAttributedString(string: " ")); return m } ?? NSAttributedString())
-        s.append(t.isRunning ? StateMark.on.text("connected", font: font) : StateMark.off.text("disconnected", font: font))
-        if let c = Chip.text(chips(t)) { s.append(NSAttributedString(string: " ")); s.append(c) }
-        return s
+        let state: NSAttributedString? = t.host == nil ? nil : t.isRunning ? StateMark.on.text("connected", font: font)
+            : t.retrying ? StateMark.attention.text("reconnecting", font: font) : StateMark.off.text("disconnected", font: font)
+        let marks = [news, t.awaited.map { _ in Symbol.awaited.text(Palette.accent, font: font, label: "notifies when done") }, state, Chip.text(chips(t))].compactMap { $0 }
+        guard let first = marks.first else { return nil }
+        return marks.dropFirst().reduce(into: NSMutableAttributedString(attributedString: first)) { $0.append(NSAttributedString(string: " ")); $0.append($1) }
     }
     static func chips(_ t: Tab) -> [Chip] { t.target.map { Chip.of($0, root: $0.host.hasPrefix("root@")) } ?? [] }
     private static func tip(_ t: Tab) -> String {
-        (t.host.map { h in t.isRunning ? "ssh \(h)" : "ssh \(h) — disconnected" } ?? "Shell") + (t.title.isEmpty ? "" : " — " + t.title.listed) + (t.news == .bell ? " — rang" : t.news == .output ? " — new output" : "")
+        (t.host.map { h in t.isRunning ? "ssh \(h)" : "ssh \(h) — \(t.retrying ? "reconnecting" : "disconnected")" } ?? "Shell") + (t.title.isEmpty ? "" : " — " + t.title.listed) + (t.news == .bell ? " — rang" : t.news == .output ? " — new output" : "")
     }
     /// A production server's pane underlined in purple, a root login's in orange — as a panel's line.
     private static func tint(_ t: Tab) -> NSColor? { Chip.tint(chips(t)) }
@@ -1170,9 +1226,10 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         guard isShown, let g = id.map({ group($0) }) ?? group else { return NSSound.beep() }
         strip.isHidden = false   // one shell shows no tabs
         rowSpace.isHidden = true
-        strip.rename(g.id, from: g.name ?? g.title) { [weak self, weak g] name in
+        let now = g.name ?? g.title
+        strip.rename(g.id, from: now) { [weak self, weak g] name in
             guard let self, let g else { return }
-            if let name {
+            if let name, name != now {   // ↩ at once: its own name goes on following the folder
                 let line = name.filter { !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } }.trimmingCharacters(in: .whitespacesAndNewlines)
                 g.name = line.isEmpty ? nil : String(line.prefix(80))
             }
@@ -1182,11 +1239,19 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
 
     func tabMenu(_ id: UUID) -> [NSMenuItem] {
         guard let g = group(id) else { return [] }
+        let pane = g.pane, notify = MenuAction.item("Notify When Done", on: pane.awaited != nil || pane.isRunning && !pane.takesText) { [weak self] in self?.onNotify?(pane) }
+        notify.state = pane.awaited != nil ? .on : .off
         return [MenuAction.item("Rename…") { [weak self] in self?.rename(id) },
                 MenuAction.item("Duplicate Tab") { [weak self] in self?.duplicate(id) },
                 MenuAction.item("Join with Current Tab", on: joinable.contains { $0 === g }) { [weak self] in
                     if let self, let g = group(id) { join(g) }
                 },
+                .separator(),
+                MenuAction.item("Reconnect", on: g.panes.contains { $0.host != nil && $0.exitStatus != nil }) { [weak self] in
+                    self?.group(id)?.panes.filter { $0.host != nil && $0.exitStatus != nil }.forEach { self?.reconnect($0.id) }
+                },
+                MenuAction.item("Reconnect All SSH Sessions", on: !disconnected.isEmpty) { [weak self] in self?.reconnectAll() },
+                notify,
                 .separator(),
                 MenuAction.item("Reopen Closed Tab", on: !closed.isEmpty) { [weak self] in self?.reopenClosed() }]
     }
@@ -1229,20 +1294,38 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     /// An SSH tab stays after `ssh` ends: it says why and offers Reconnect.
     private func ended(_ tab: Tab, status: Int32) {
         tab.exitStatus = status
-        guard let h = tab.host else { return }
-        let why = status == -1 ? "Not connected" : status == Self.bySignal ? "ssh ended by a signal" : SSHCommand.describe(status: status)
-        tab.view.say("\r\n\u{1b}[2m[\(h): \(why)] ↩ Reconnect   ⎋ Close\u{1b}[0m\r\n")
-        let b = NSButton(title: "Reconnect", target: self, action: #selector(reconnectClicked(_:)))
-        b.bezelStyle = .rounded
-        b.keyEquivalent = ""
-        b.translatesAutoresizingMaskIntoConstraints = false
-        tab.view.addSubview(b)
-        NSLayoutConstraint.activate([
-            b.trailingAnchor.constraint(equalTo: tab.view.trailingAnchor, constant: -24),
-            b.bottomAnchor.constraint(equalTo: tab.view.bottomAnchor, constant: -12),
-        ])
-        tab.reconnect = b
+        tab.cwd = tab.cwd ?? tab.asked   // a login that failed: the next one goes there still
+        tab.followers = []   // its server didn't let it in: they stay as they are
+        guard tab.host != nil else { return }
+        if tab.view.terminalInputStateSnapshot()?.isAlternateBuffer == true { tab.view.say("\u{1b}[?1049l") }   // vim went with it: what follows is under the shell's lines
+        tab.view.say("\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1003l\u{1b}[?1006l\u{1b}[?1l\u{1b}[?25h\u{1b}[0m")   // nor does it read the mouse
+        offer(tab, why: status == -1 ? "Not connected" : status == Self.bySignal ? "ssh ended by a signal" : SSHCommand.describe(status: status))
     }
+
+    /// Why the session isn't there and what its keys do, with Reconnect and — several are off — Reconnect All; while
+    /// Kermo logs in again by itself (`retry`), that.
+    func offer(_ tab: Tab, why: String) {
+        guard let t = tab.target else { return }
+        tab.view.say("\r\n\u{1b}[2m[\(SavedServer.name(for: t).listed): " + (tab.retrying ? "connection lost — reconnecting…] ↩ Now   ⎋ Stop" : "\(why.listed)] ↩ Reconnect   ⎋ Close") + "\u{1b}[0m\r\n")
+        withdraw(tab)
+        let one = NSButton(title: "Reconnect", target: self, action: #selector(reconnectClicked(_:)))
+        let all = NSButton(title: "Reconnect All", target: self, action: #selector(reconnectAllClicked(_:)))
+        let row = NSStackView(views: [one, all])
+        row.translatesAutoresizingMaskIntoConstraints = false
+        tab.view.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.trailingAnchor.constraint(equalTo: tab.view.trailingAnchor, constant: -24),
+            row.bottomAnchor.constraint(equalTo: tab.view.bottomAnchor, constant: -12),
+        ])
+        (tab.reconnect, tab.reconnectAll, all.isHidden) = (one, all, true)   // `render` shows it
+    }
+
+    private func withdraw(_ tab: Tab) {
+        tab.reconnect?.superview?.removeFromSuperview()
+        (tab.reconnect, tab.reconnectAll) = (nil, nil)
+    }
+
+    @objc private func reconnectAllClicked(_ sender: NSButton) { reconnectAll() }
 
     // MARK: - LocalProcessTerminalViewDelegate
 
@@ -1315,9 +1398,12 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         tab.exitStatus = status
         closing.removeAll { $0 === tab }
         guard tabs.contains(where: { $0 === tab }) else { return }
-        if tab.host == nil { return remove(tab) }
+        guard let t = tab.target else { return remove(tab) }
+        lost(tab)
+        tab.retrying = drop(tab, status: status).reconnects
         ended(tab, status: status)
         render()
+        if tab.retrying { retry(t) }
     }
 }
 
@@ -1578,11 +1664,24 @@ final class DropTerminalView: LocalProcessTerminalView {
         var text: String?
     }
     private(set) var marks: [Mark] = []
+    /// When something was last typed, pasted or dropped (uptime) — told by each way in: SwiftTerm hands it to the process
+    /// past the view —, and the last ↩ that ran.
+    private(set) var lastInput = -TimeInterval.infinity
+    private(set) var lastReturn: Date?
+    func noteInput() { lastInput = ProcessInfo.processInfo.systemUptime }
+    override func insertText(_ string: Any, replacementRange: NSRange) {   // an input method, dictation, the emoji picker
+        noteInput()
+        super.insertText(string, replacementRange: replacementRange)
+    }
+    override func paste(_ sender: Any) {
+        noteInput()
+        super.paste(sender)
+    }
     /// The last look's rows held (the scrollback and the screen) and columns: fewer rows, other columns — renumbered.
     private var seen: (held: Int, cols: Int)?
     /// Its shell has turned bracketed paste on (zsh, bash 5.1+, fish do it at the prompt only, off while a command
     /// runs): from then on a ↩ without it isn't a command's — one pressed into `make`'s output, `read`, a password.
-    private var promptSaysSo = false
+    private(set) var promptSaysSo = false
     /// The mark ⌘↑ / ⌘↓ went to, and the top row in view then. Scrolled since, or typed: from the view or the last again.
     private var at: (row: Int, top: Int)?
 
@@ -1601,6 +1700,7 @@ final class DropTerminalView: LocalProcessTerminalView {
     /// the process itself, past its delegate): ⌘↑ goes from the last command again; a ↩ that runs — not one the find bar
     /// or an input method takes, nor ⌃↩ (the app's) — marks its line while the cursor is still on it.
     func typed(_ e: NSEvent) {
+        noteInput()
         at = nil
         chatButton?.removeFromSuperview()
         if e.keyCode == 36 || e.keyCode == 76, !e.modifierFlags.contains(.control), !hasMarkedText(), !findBarHasKeys { markReturn() }
@@ -1608,6 +1708,7 @@ final class DropTerminalView: LocalProcessTerminalView {
 
     /// Kermo's own text into the program (a typed `cd`, ⌘E ↩'s line, Execute in Terminal's): marked as a ↩ typed would be.
     func type(_ bytes: [UInt8]) {
+        noteInput()
         if Self.returns(bytes[...]) { markReturn() }
         send(bytes)
     }
@@ -1654,6 +1755,7 @@ final class DropTerminalView: LocalProcessTerminalView {
     private func markReturn() {
         explainButton?.removeFromSuperview()   // the next command: the last one's ✨ goes
         failedEnd = nil
+        lastReturn = Date()
         guard let now = look(), !now.alt, now.bracketed || !promptSaysSo,
               let s = terminalContentSnapshot(region: .rows(max(now.top, now.cursor - 50)..<now.cursor + 1), buffer: .normal),
               var i = s.rows.indices.last else { return }
@@ -1769,8 +1871,13 @@ final class DropTerminalView: LocalProcessTerminalView {
         let risk = pasteRisk(), ask = Self.pasteAsks(text, bracketed: terminalInputStateSnapshot()?.bracketedPasteMode ?? false, risky: risk != nil)
         // The text read here, never the clipboard again (it may change while the question is up), as ⌘V pastes:
         // bracketed when the shell asked for it.
+        noteInput()
         guard ask, let risk else { return pasteText(text) }
-        Task { if await Self.pasteQuestion(text, risk, window) { pasteText(text) } }
+        Task {
+            guard await Self.pasteQuestion(text, risk, window) else { return }
+            noteInput()
+            pasteText(text)
+        }
     }
 
     // MARK: Anchor (task 21 PR 4)
@@ -1891,6 +1998,7 @@ final class DropTerminalView: LocalProcessTerminalView {
     @discardableResult
     func drop(_ pb: NSPasteboard) -> Bool {
         guard acceptsLocalPaths, let line = Self.typed(from: pb) else { NSSound.beep(); return false }
+        noteInput()
         send(txt: line)
         return true
     }

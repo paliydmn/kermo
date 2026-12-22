@@ -2237,8 +2237,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             let t = tabs[i], now = i == tabIndex
             // A list or a place comes back as its server's place, the cursor on that list's row: nothing asked till ↩.
             if let l = now ? list : t.list {
-                let row = l.source is PlaceSource ? l.cursor.map { String($0.id.dropFirst("place ".count)) } : l.source.trail.first ?? l.source.title
-                return Session.Tab(path: now ? path : t.path, cursor: row, server: l.source.target, place: true)
+                return Session.Tab(path: now ? path : t.path, cursor: Self.placeRow(l), server: l.source.target, place: true)
             }
             if let pt = t.place { return Session.Tab(path: t.path, cursor: t.cursor, server: pt, place: true) }
             let server = now ? remote ?? parked : t.remote ?? t.parked
@@ -2246,6 +2245,11 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             return Session.Tab(path: now ? path : t.path, cursor: now && parked == nil ? currentName ?? pendingSelect ?? t.cursor : t.cursor,
                                server: server?.target, root: server?.target.sudo == true, dir: server?.dir)
         }
+    }
+
+    /// The row of its server's place a list comes back on.
+    private static func placeRow(_ l: ListPanel) -> String? {
+        l.source is PlaceSource ? l.cursor.map { String($0.id.dropFirst("place ".count)) } : l.source.trail.first ?? l.source.title
     }
 
     func newTab() {
@@ -2274,7 +2278,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         if i == tabIndex { saveTab() }
         var t = tabs[i]
         if let r = t.remote { (t.parked, t.remote) = (r, nil) }   // brought back, it connects on ↩ as after a restart
-        if let l = t.list { (t.place, t.list) = (l.source.target, nil) }
+        if let l = t.list { (t.place, t.cursor, t.list) = (l.source.target, Self.placeRow(l), nil) }
         closed.append((t, i, Date()))
         closed.removeFirst(max(closed.count - 20, 0))
         guard i != tabIndex else {
@@ -2329,7 +2333,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     /// The shown one last: the others go without loading a tab each.
     func closeTabs(_ ids: [UUID]) {
-        for id in ids.filter({ $0 != tabShown }) + ids.filter({ $0 == tabShown }) { closeTab(at: tabs.firstIndex { $0.id == id }) }
+        for id in ids.filter({ $0 != tabShown }) + ids.filter({ $0 == tabShown }) { if let i = tabs.firstIndex(where: { $0.id == id }) { closeTab(at: i) } }
         view.window?.makeFirstResponder(table)
     }
 
@@ -2348,9 +2352,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         let now = i == tabIndex, t = tabs[i], server = now ? remote ?? parked : t.remote ?? t.parked
         let dir: String? = (now ? list : t.list) != nil || t.place != nil ? nil : server?.dir ?? (now ? path : t.path)   // a list isn't a folder
         return [MenuAction.item("Duplicate Tab") { [weak self] in
-                    guard let self, showTab(id) else { return }
-                    newTab()
-                    view.window?.makeFirstResponder(table)
+                    self?.duplicate(id)
                 },
                 MenuAction.item("Open in Other Panel", on: dir != nil && onOpenInOther != nil) { [weak self] in self?.onOpenInOther?(dir!, server?.target) },
                 MenuAction.item("Copy Path", on: dir != nil) {
@@ -2361,7 +2363,22 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 MenuAction.item("Reopen Closed Tab", on: !closed.isEmpty) { [weak self] in self?.reopenClosed() }]
     }
 
+    /// Beside it, shown: with its cursor, without its marks and history.
+    private func duplicate(_ id: UUID) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        if i == tabIndex { newTab() } else {
+            saveTab()
+            let t = tabs[i], l = t.list.map { ListPanel($0.source, content: $0.content, select: $0.cursorID) }
+            tabs.insert(Tab(path: t.path, cursor: t.cursor, remote: t.remote, parked: t.parked, list: l, place: t.place), at: i + 1)
+            tabIndex = i + 1
+            loadTab()
+        }
+        view.window?.makeFirstResponder(table)
+    }
+
     private func saveTab() {
+        // Its folder's listing isn't in yet: the rows and `path` are the tab's before, it stays as it was.
+        if let tabLoad, tabLoad == tabs[tabIndex].path, remote == nil, parked == nil, list == nil { return }
         tabs[tabIndex].path = path
         // A parked tab's is its own; a tab whose listing isn't in yet keeps the one it came with.
         if parked == nil { tabs[tabIndex].cursor = currentName ?? pendingSelect ?? tabs[tabIndex].cursor }
@@ -2385,6 +2402,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     private func loadTab() {
         let t = tabs[tabIndex]
+        tabLoad = nil
         backStack = t.back
         forwardStack = t.forward
         // Marks and filter are the tab's own, also in another tab of the same folder. They come back with the tab's
@@ -2481,15 +2499,15 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             let now = i == tabIndex
             if let l = now ? list : t.list {
                 let chips = Chip.of(l.source.target)
-                return .init(id: t.id, parts: [(Chip.text(chips), "\(l.source.title) · \(SavedServer.name(for: l.source.target.asUser))".bidiVisible)],
+                return .init(id: t.id, parts: [(Chip.text(chips), "\(l.source.title) · \(SavedServer.name(for: l.source.target.asUser))".listed)],
                              tint: Chip.tint(chips), tip: "\(l.source.title) of \(l.source.target.shown)")
             }
             if let r = now ? remote ?? parked : t.remote ?? t.parked {
-                let name = r.dir == "/" ? "/" : (r.dir as NSString).lastPathComponent.bidiVisible, chips = Chip.of(r.target)
+                let name = r.dir == "/" ? "/" : (r.dir as NSString).lastPathComponent.listed, chips = Chip.of(r.target)
                 return .init(id: t.id, parts: [(Chip.text(chips), "\(name) · \(SavedServer.name(for: r.target.asUser))")], tint: Chip.tint(chips), tip: "\(r.target.shown):\(r.dir)")
             }
             let p = now ? path : t.path
-            return .init(id: t.id, parts: [(nil, p == "/" ? "/" : (p as NSString).lastPathComponent.bidiVisible)], tip: (p as NSString).abbreviatingWithTildeInPath)
+            return .init(id: t.id, parts: [(nil, p == "/" ? "/" : (p as NSString).lastPathComponent.listed)], tip: (p as NSString).abbreviatingWithTildeInPath)
         }, current: tabShown)
     }
 

@@ -6,7 +6,7 @@ import Testing
 // Task 25: rows of tabs — the mouse on them, in the editor window, the terminal and the panels.
 
 /// A press on `tab`, dragged through `to` (places in the window) and let go there.
-@MainActor func press(_ tab: NSView, dragTo to: [NSPoint] = [], clicks: Int = 1) {
+@MainActor func mousePress(_ tab: NSView, dragTo to: [NSPoint] = [], clicks: Int = 1) {
     let w = tab.window!, at = middle(tab)
     func event(_ t: NSEvent.EventType, _ p: NSPoint) -> NSEvent {
         NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
@@ -31,12 +31,12 @@ extension EditorWindowTests {
         func tab(_ e: Editor) -> NSView { p.strip.layoutSubtreeIfNeeded(); return p.strip.arrangedSubviews[p.docs.firstIndex { $0 === e }!] }
         func order() -> [Int] { p.docs.compactMap { d in docs.firstIndex { $0 === d } } }
         #expect(order() == [0, 1, 2])
-        press(tab(docs[0]))
+        mousePress(tab(docs[0]))
         #expect(h.active === docs[0] && order() == [0, 1, 2], "a click chooses")
         let end = middle(tab(docs[2]))
-        press(tab(docs[0]), dragTo: [middle(tab(docs[1])), NSPoint(x: end.x + 20, y: end.y)])
+        mousePress(tab(docs[0]), dragTo: [middle(tab(docs[1])), NSPoint(x: end.x + 20, y: end.y)])
         #expect(order() == [1, 2, 0] && h.active === docs[0], "dragged to the end: \(order())")
-        press(tab(docs[1]), dragTo: [NSPoint(x: middle(tab(docs[1])).x + 2, y: end.y)])
+        mousePress(tab(docs[1]), dragTo: [NSPoint(x: middle(tab(docs[1])).x + 2, y: end.y)])
         #expect(order() == [1, 2, 0] && h.active === docs[1], "2 pt is a click")
         (tab(docs[2]) as? StripTab)?.middleClicked()
         await until("closed") { !p.docs.contains { $0 === docs[2] } }
@@ -69,10 +69,10 @@ extension EditorWindowTests {
 @MainActor @Test func theMouseOnATerminalTab() {
     let term = terminal(["a@x.invalid", "b@x.invalid", "c@x.invalid", "d@x.invalid"]), row = term.strip
     #expect(hosts(term).map(\.first) == ["a", "b", "c", "d"] && term.current?.host == "a@x.invalid")
-    press(tab(row, 2))
+    mousePress(tab(row, 2))
     #expect(term.current?.host == "c@x.invalid", "a click chooses")
     let far = middle(tab(row, 3))
-    press(tab(row, 0), dragTo: [middle(tab(row, 1)), NSPoint(x: far.x + 30, y: far.y)])
+    mousePress(tab(row, 0), dragTo: [middle(tab(row, 1)), NSPoint(x: far.x + 30, y: far.y)])
     #expect(hosts(term).map(\.first) == ["b", "c", "d", "a"] && term.current?.host == "c@x.invalid", "moved, not chosen: \(hosts(term))")
     let b = tab(row, 0)
     row.drag(b.id, to: middle(tab(row, 2)))   // past c, not yet past d's middle
@@ -138,7 +138,7 @@ extension EditorWindowTests {
     var saved = 0
     panel.onPathChange = { saved += 1 }
     let row = panel.strip, far = middle(tab(row, 3))
-    press(tab(row, 1), dragTo: [NSPoint(x: far.x + 10, y: far.y)])
+    mousePress(tab(row, 1), dragTo: [NSPoint(x: far.x + 10, y: far.y)])
     #expect(order() == ["a", "c", "d", "b", "/srv"] && panel.tabIndex == 0 && saved > 0, "\(order())")
     tab(row, 1).middleClicked()
     #expect(order() == ["a", "d", "b", "/srv"] && panel.path.hasSuffix("/a"))
@@ -163,7 +163,7 @@ extension ServerLockTests {
     defer { ServerLock.servers = { [] } }
     let term = terminal(["deploy@192.0.2.10"]), t = term.tabs[0]
     func says(_ titles: [String], plain: Bool = true) -> String {
-        t.began(plain: plain)
+        t.titles(plain: plain)
         titles.forEach(t.titled)
         return t.label
     }
@@ -196,7 +196,7 @@ extension ServerLockTests {
     }
     #expect(shown(0) == "web-01" && shown(1) == "web-01 (2)")
     func name(_ i: Int, _ s: String?) throws {
-        press(tab(row, i), clicks: 2)
+        mousePress(tab(row, i), clicks: 2)
         let field = try #require(row.renaming?.field)
         term.setTerminalTitle(source: term.tabs[0].view, title: "t\(Int.random(in: 0...1 << 30))")
         #expect(row.renaming?.field === field && field.superview != nil, "a title meanwhile")
@@ -299,7 +299,7 @@ private typealias Saved = EmbeddedTerminal.SavedTab
     #expect(try JSONDecoder().decode(EmbeddedTerminal.SavedTabs.self, from: JSONEncoder().encode(s)) == s)
     let term = empty()
     term.restore(Array(old.prefix(1)))
-    #expect(term.saved != s.ssh && term.tabs.map(\.host) == ["a@x.invalid"])
+    #expect(term.savedTabs.ssh != s.ssh && term.tabs.map(\.host) == ["a@x.invalid"])
 }
 
 /// Reopen Closed Tab: back at its place with its name, in its folder, a new shell; several closed at once come back as
@@ -341,4 +341,101 @@ private typealias Saved = EmbeddedTerminal.SavedTab
     panel.reopenClosed()
     #expect(panel.tabIndex == 1 && panel.parked?.dir == "/srv" && panel.remote == nil && panel.closed.isEmpty)
     #expect(panel.sessionTabs.map(\.dir) == [nil, "/srv", nil])
+}
+
+// MARK: - What the review found
+
+extension ServerLockTests {
+/// Closing several: PROD and ROOT of any of them, every server named — not the first one's alone, whose question ↩ answers.
+@MainActor @Test func closingSeveralSaysProduction() {
+    var prod = SavedServer(address: "me@web-25.invalid")!
+    (prod.name, prod.prod) = ("web-01", true)
+    ServerLock.servers = { [prod] }
+    defer { ServerLock.servers = { [] } }
+    let term = terminal(["root@test-25.invalid", "me@web-25.invalid", "me@web-25.invalid"])
+    let q = EmbeddedTerminal.closeQuestion(term.tabs, busy: ["a", "b"])
+    #expect(q.chips == [.prod, .root] && q.place == "root@test-25.invalid, web-01")
+}
+
+/// Another login's title stays whole: a second `ssh` typed in a session whose own shell sets no title.
+@MainActor @Test func anotherServerInATabShows() {
+    let term = terminal(["me@web-25.invalid"]), t = term.tabs[0]
+    t.titles(plain: true)
+    t.loggedIn = true
+    t.view.type("ssh db-01\r")
+    t.titled("root@db-01: ~")
+    #expect(t.label == "me@web-25.invalid · root@db-01: ~")
+}
+
+/// A split of one locked server: Touch ID once for all its panes, the same answer for each.
+@MainActor @Test func oneTouchIDForSeveralPanes() async {
+    var s = SavedServer(address: "me@locked-25b.invalid")!
+    s.locked = true
+    ServerLock.servers = { [s] }
+    let authenticate = ServerLock.authenticate
+    defer { (ServerLock.servers, ServerLock.authenticate) = ({ [] }, authenticate); ServerLock.relock() }
+    ServerLock.relock()
+    var asked = 0, yes = false
+    let t = s.target
+    await ServerLock.learn([t])
+    ServerLock.authenticate = { _ in asked += 1; try? await Task.sleep(for: .milliseconds(50)); return yes }
+    func all() async -> [Bool] {
+        let panes = (0..<3).map { _ in Task { await ServerLock.authorize(t) } }
+        return await [panes[0].value, panes[1].value, panes[2].value]
+    }
+    let no = await all()
+    #expect(no == [false, false, false] && asked == 1 && ServerLock.needsUnlock(s.target))
+    yes = true
+    let ok = await all()
+    #expect(ok == [true, true, true] && asked == 2)
+}
+}
+
+/// ⌘E's line isn't run where the panel's folder is gone; tabs closed with others aren't started on the way; a login that
+/// failed keeps its folder for the next; ↩ on an unchanged name isn't a name.
+@MainActor @Test func aTabsSessionStaysWhereItWas() async throws {
+    let d = try folders("a", "b", "c")
+    var term = empty()
+    defer { term.tabs.forEach { $0.view.process?.terminate() } }
+    _ = term.run("touch ../ran", cwd: d[0] + "/gone")
+    await until { text(term.current).contains("not run") }
+    #expect(text(term.current).contains("is gone: not run"))
+    term.close(confirm: false)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(!FileManager.default.fileExists(atPath: (d[0] as NSString).deletingLastPathComponent + "/ran") && !FileManager.default.fileExists(atPath: d[0] + "/ran"))
+
+    term = empty()
+    term.restore(local(d))
+    let all = term.tabs
+    term.closeTabs(Array(term.tabIDs))
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(all.allSatisfy { !$0.isRunning && $0.waiting == nil } && term.closed.count == 3)
+
+    term = terminal(["me@dfm-25.invalid"])
+    let t = term.tabs[0]
+    t.exitStatus = nil
+    term.start(t, cwd: "/etc/nginx")
+    await until { t.exitStatus != nil }
+    #expect(t.cwd == "/etc/nginx" && t.label == "me@dfm-25.invalid · nginx" && term.savedTabs.tabs[0].panes[0].folder == "/etc/nginx")
+
+    term.rename()
+    term.strip.endRename(t.label)
+    #expect(term.groups[0].name == nil)
+}
+@MainActor private func text(_ t: EmbeddedTerminal.Tab?) -> String { t?.view.contents()?.text ?? "" }
+
+/// A tab whose listing isn't in yet keeps its folder: duplicated from behind, switched past, closed.
+@MainActor @Test func aTabStillLoadingKeepsItsFolder() async throws {
+    let d = try folders("a", "b", "c")
+    let panel = PanelViewController(session: d.map { Session.Tab(path: $0) }, index: 0, showHidden: false)
+    panel.loadViewIfNeeded()
+    defer { panel.shutdown() }
+    await until { panel.path == d[0] && !panel.statusText.isEmpty }
+    let duplicate = try #require(panel.tabMenu(panel.tabIDs[1]).first { $0.title == "Duplicate Tab" })
+    _ = duplicate.target?.perform(duplicate.action, with: duplicate)
+    #expect(panel.tabIndex == 2)
+    panel.switchTab(by: 1)   // before its listing is in
+    panel.switchTab(by: 1)
+    await until { panel.path == d[0] }
+    #expect(panel.sessionTabs.map(\.path) == [d[0], d[1], d[1], d[2]])
 }

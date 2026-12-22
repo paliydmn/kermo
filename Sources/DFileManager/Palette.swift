@@ -50,7 +50,7 @@ enum Symbol: String, CaseIterable {
     // a Tools preset's, when it names none or one this macOS lacks
     case tool = "wrench"
     // watching: the menu bar's item, Snooze
-    case monitor = "gauge.with.dots.needle.33percent", snooze = "bell.slash", bell = "bell.fill", news = "ellipsis", maintenance = "wrench.and.screwdriver", quit = "power"
+    case monitor = "gauge.with.dots.needle.33percent", snooze = "bell.slash", bell = "bell.fill", news = "ellipsis", awaited = "hourglass", maintenance = "wrench.and.screwdriver", quit = "power"
     // the editor's toolbar and More Tools (`EditorTool`)
     case back = "chevron.backward", moreOpen = "chevron.up", quickOpen = "doc.text.magnifyingglass", save = "square.and.arrow.down",
          newDocument = "square.and.pencil", saveAs = "square.and.arrow.down.on.square", copyPath = "doc.on.clipboard",

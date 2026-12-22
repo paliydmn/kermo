@@ -344,7 +344,7 @@ enum ServerLock {
             return await authorizeUnplaced(s.target, action)
         }
         guard (unlockedUntil[s.id] ?? .distantPast) < Date() else { return true }
-        guard await authenticate("\(action) “\(s.title)”") else { return false }
+        guard await ask(s.id.uuidString, "\(action) “\(s.title)”") else { return false }
         unlockedUntil[s.id] = Date().addingTimeInterval(grace)
         return true
     }
@@ -361,11 +361,21 @@ enum ServerLock {
     /// server's five minutes or another such address's, none given to them.
     private static func authorizeUnplaced(_ t: SFTPTarget, _ action: String) async -> Bool {
         guard needsUnlock(t) else { return true }
-        guard await authenticate("\(action) “\(t.shown)”") else { return false }
+        guard await ask(spelling(t), "\(action) “\(t.shown)”") else { return false }
         unplacedUntil[spelling(t)] = Date().addingTimeInterval(grace)
         return true
     }
     private static var unplacedUntil: [String: Date] = [:]
+
+    /// One prompt a server at a time: a split's panes, or tabs reopened one after another, wait for the same answer.
+    private static func ask(_ server: String, _ reason: String) async -> Bool {
+        if let asked = asking[server] { return await asked.value }
+        let t = Task { await authenticate(reason) }
+        asking[server] = t
+        defer { asking[server] = nil }
+        return await t.value
+    }
+    private static var asking: [String: Task<Bool, Never>] = [:]
 
     /// Also when the screen locks or the Mac sleeps (the app's tunnels: `Tunnels.relock`).
     static var onRelock: () -> Void = {}
@@ -412,6 +422,8 @@ enum Masters {
     }
 
     private static let network = NWPathMonitor()
+    /// This Mac has a network (tests: theirs).
+    nonisolated(unsafe) static var online: @Sendable () -> Bool = { network.currentPath.status == .satisfied }
     static func stopOnNetworkChange() {
         let changed = changes { (_: Network) in Task { await stop(now: false) } }
         network.pathUpdateHandler = { changed(Network($0)) }

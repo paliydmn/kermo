@@ -69,6 +69,36 @@ Each ↩ you type at a shell marks the line it was typed on, as in Terminal.app:
 
 **⌥⌘O** (**View ▸ Terminal Pane ▸ Open in Editor**) opens the pane in the [editor](viewer-editor.md#a-terminals-text) as a read-only copy: the selection if there is one, else the scrollback and the screen; with vim, mc or less running, the screen. **Open Output in Editor** does the same with Copy Output's text.
 
+## Tabs
+
+- **A tab is named after where it is:** `nginx` for a local shell in that folder, `web-01 · nginx` for a server's — once its shell has said the folder ([Shell integration](#shell-integration)); before that, or in the home folder, `web-01`. Two tabs with one name get a number: `web-01`, `web-01 (2)`. The tooltip has the whole path and the title the program set.
+- **Rename:** double-click the tab, or **Rename Terminal Tab…** in its menu or ⇧⌘P. ↩ or a click elsewhere keeps the name, ⎋ doesn't, an empty name gives the tab its own back. A production or root tab keeps its chip whatever its name is.
+- **The mouse:** drag a tab to move it, the middle button closes it, a right-click opens its menu: Close Other Tabs, Close Tabs to the Right, Rename, Duplicate, Join, Reconnect, Notify When Done, Reopen Closed Tab. **View ▸ Tabs** has the moving and closing ones for the tab in front. Closing several tabs asks once if something is still running in any of them.
+- **When the tabs don't fit,** the row scrolls and **+N** at its right end says how many aren't in view; a click lists every tab.
+- **⇧⌘T** (**Reopen Closed Tab**) brings back the tab closed last, up to twenty of them: its panes, their folders, its name. A local one is a new shell there; an SSH one waits for ↩. What was on the screen and what was running are gone. A shell that ended by itself (`exit`, ⌃D) isn't kept.
+- **After a restart** the tabs come back in the same order, with their panes and names. A local shell starts when you first show its tab, in the folder it was in, or in the nearest one that's still there, and the tab says so. SSH sessions come back not connected: nothing is sent to a server until you ask. Panes start at equal sizes.
+
+## When a session ends
+
+A tab whose `ssh` ended stays, with what was on its screen, and says why. **↩** or its **Reconnect** button starts a new session in the same folder, ⎋ closes the tab.
+
+- **A dropped connection comes back by itself** (Wi-Fi changed, the Mac slept, the server restarted): the tab says *connection lost — reconnecting…* and its dot becomes a ring. Kermo tries five times, further and further apart, and only while this Mac has a network; a server's tabs share one try. **↩** tries now, **⎋** stops.
+- **It's a new session.** What ran in the old one has ended with it, unless it ran in tmux, screen or the like; the tab says `[new session on web-01 in /srv/app]`. Nothing is typed into it.
+- **Never by itself:** to a production server, as root, or to a server locked with Touch ID — there you press ↩. Nor after `exit`, after Disconnect, when the login was never through, within three seconds of something typed in the tab, or a second time within a minute.
+- **It never asks for a password by itself:** only a key or a saved password is used. A server that refuses the login or shows another host key isn't tried again.
+- **Reconnect All SSH Sessions** (the **Server** menu, a tab's menu, or **Reconnect All (3)** in the tab when more than one is off) starts every ended session, production's and root's too. A server's first session logs in, its others use that connection, so you're asked once a server.
+- To turn it off: **Reconnect dropped SSH sessions** in Settings › Terminal ([Options](#options)).
+
+## Notify When Done
+
+While a long command runs, choose **Notify When Done** (the pane's **⋯**, the tab's menu, **View ▸ Terminal Pane**, or ⇧⌘P): the tab gets an hourglass, and when the command ends macOS tells you which tab it was in, how long it took and, if the shell says it (OSC 133, as for [✨ Explain](ai.md#-explain-what-failed)), its exit code. A click on the notification shows the pane.
+
+- It's for that one command. Choose it again to turn it off.
+- **The command line is never in the notification:** it may hold a password, and notifications show on a locked screen. A local command's program is named (`make`), without its arguments.
+- With that pane in front of you there's no notification: you see it end.
+- On a server the shell has to say when it's back at its prompt: zsh, bash 5.1 and later and fish do. For another one Kermo says so instead of guessing. In a local tab with `ssh` running in it, what happens over there can't be seen: use an SSH tab.
+- If the connection is lost meanwhile, the notification says that, and that it isn't known whether the command finished.
+
 ## Sessions side by side
 
 One tab can show up to four sessions at once: run a command in one and watch a log in another, without switching tabs. It works as the split in VS Code's terminal.
@@ -80,7 +110,6 @@ One tab can show up to four sessions at once: run a command in one and watch a l
 - **⇧⌘↩** (**View ▸ Terminal Pane ▸ Zoom Pane**) shows the current pane over the whole tab, as tmux's zoom does; press it again to put it back where it was. The other panes keep their sizes meanwhile, so their programs don't redraw. Splitting, **⌥⌘** with an arrow, **⌃⌘** with an arrow, Join and closing a pane put the zoomed pane back first. When the zoomed pane gets wider (panes side by side), its [marks](#marks-and-the-editor) go; taller keeps them.
 - **⌘W** or the header's × closes one pane. The tab's × closes all its panes and asks once if any of them is still running something. The question is a sheet on the window, as for one pane.
 - **View ▸ Tabs ▸ Join Tab…**, or **Join with Current Tab** in another tab's right-click menu, moves that tab's sessions into the current tab. **Move Pane to New Tab** (in the header's right-click menu, or **View ▸ Tabs**) takes a pane out into its own tab.
-- After a restart, SSH sessions come back in the same tabs, in the same order and arrangement, not connected. Panes start at equal sizes.
 - **A tab you can't see says what happened in it:** an ellipsis (…) in the accent color when its program printed something, a bell when it rang (BEL: a finished build's `printf '\a'`, a shell's complaint). A bell in a tab you can't see makes no sound. A pane under another pane's zoom counts too. The mark goes when you show the tab. A reconnecting SSH session's login text counts as output; Kermo's own lines in the tab don't.
 
 ## Shell integration
@@ -116,4 +145,5 @@ Set them in Settings › Terminal, or with `defaults write com.dmn.dfilemanager 
 | `terminalOptionIsMeta` | `true` by default: ⌥ is Meta (⌥B and ⌥F in zsh). `false` lets ⌥ type your layout's characters (`@`, `\|`, `[`, `]`). |
 | `terminalCopyOnSelect` | `true` by default: a selection goes to the clipboard as it's made. `false`: only ⌘C copies. |
 | `terminalRightClickPaste` | `true` by default: a right-click pastes. `false`: it does nothing, as before. |
+| `terminalAutoReconnect` | `true` by default: a dropped SSH session [comes back by itself](#when-a-session-ends), except on production, as root and on a locked server. `false`: it waits for ↩. |
 | `terminalBundleID` | The app that ⌥⌘T and ⌘↩ open on this Mac's folders, for example `com.googlecode.iterm2`. Terminal.app by default. On a server panel both open an SSH tab in Kermo. |

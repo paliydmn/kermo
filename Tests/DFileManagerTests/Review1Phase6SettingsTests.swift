@@ -27,7 +27,7 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
 
 /// The keys the code reads: `forKey: "…"`, and the terminal's two switches and drawer read by name.
 private func keysRead() throws -> Set<String> {
-    let read = try NSRegularExpression(pattern: #"(?:forKey:|Self\.on\(|heightKey:)\s*"([A-Za-z0-9_.]+)""#)
+    let read = try NSRegularExpression(pattern: #"(?:forKey:|(?:Self|DropTerminalView)\.on\(|heightKey:)\s*"([A-Za-z0-9_.]+)""#)
     var keys = Set<String>()
     for case let file as URL in FileManager.default.enumerator(at: root.appendingPathComponent("Sources"), includingPropertiesForKeys: nil)! where file.pathExtension == "swift" {
         let s = try String(contentsOf: file, encoding: .utf8)

@@ -461,7 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func idleServers(_ masters: Set<SFTPTarget>, now: Date = Date()) -> [SFTPTarget] {
         looked = looked.filter { $0.value > now }
         let inUse = Set(panels.flatMap { $0.heldServers + [$0.connecting].compactMap { $0 } }.map(ServerRow.key)
-                        + (terminal?.tabs ?? []).filter { $0.exitStatus == nil }.compactMap(\.target).map(ServerRow.key))   // starting or running
+                        + (terminal?.tabs ?? []).filter { $0.exitStatus == nil || $0.retrying }.compactMap(\.target).map(ServerRow.key))   // starting or running
             .union(tunnels.inUse)   // else the next client would log in again
             .union(tools.monitor.inUse)   // a watched server stays connected, locked or not (decision 23); a live tab's too
             .union(looked.keys)
@@ -630,9 +630,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func saveSession() { session.save(defaults) }
+    private var savedTerminal: EmbeddedTerminal.SavedTabs?
     /// The terminal's tabs; for a Kermo before 2.6 its SSH ones alone, before 1.4 one a tab.
     private func saveTerminal() {
-        guard let saved = terminal?.savedTabs else { return }
+        guard let saved = terminal?.savedTabs, saved != savedTerminal else { return }   // asked at each new title
+        savedTerminal = saved
         defaults.set(try? JSONEncoder().encode(saved), forKey: "terminalTabs")
         defaults.set(try? JSONEncoder().encode(saved.ssh), forKey: "terminalGroups")
         defaults.set(try? JSONEncoder().encode(saved.ssh.flatMap(\.panes)), forKey: "sshTabs")
@@ -1250,6 +1252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         tunnels.stopTemporaries(server: key)   // Forward Port's
         tunnels.endHeld(key)   // connections kept from before the screen locked, or from before an edit
         // First: an SSH tab ending or the last file tab closing lets releaseIdleServers end it only gently (`-O stop`).
+        terminal?.letGo { ServerRow.key($0) == key }   // before: their ends aren't drops to reconnect from
         await Masters.stop(now: true) { ServerRow.key($0) == key }
         // Its SSH tabs' ssh too: a master stopped after a wake or a network change is no longer known, nor reachable by
         // `-O exit` (its socket is gone), and keeps a session that ran on it.
@@ -1490,11 +1493,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     static let terminalBranchKeys = Dictionary(uniqueKeysWithValues: terminalBranches.map { ($1, $0) })
     /// What acts on the terminal's current pane: while it's shown — from «⋯», or the menu, with a panel's keys too.
     static let terminalPane: Set<String> = ["term.editor", "term.output.editor", "term.output.copy", "term.output.chat", "term.output.explain", "term.mark.prev",
-                                            "term.mark.next", "term.zoom"]
+                                            "term.mark.next", "term.zoom", "term.notify"]
     static let terminalCommands = ["view.terminal", "view.terminalFull", "tab.new", "tab.close", "term.split.right", "term.split.down", "term.mark.prev",
                                    "term.mark.next", "term.output.copy", "term.output.chat", "term.output.explain", "term.editor", "term.output.editor",
                                    "tab.next", "tab.prev", "tab.reopen", "editor.tab.left", "editor.tab.right", "editor.closeOthers", "editor.closeRight", "ssh.new", "go.connect", "cmdline.insert", "cmdline.insertPaths", "term.bigger", "term.smaller",
-                                   "view.sidebar", "ssh.reconnect", "server.disconnect", "term.rename", "term.join", "term.unsplit", "term.pane.left",
+                                   "view.sidebar", "ssh.reconnect", "ssh.reconnectAll", "term.notify", "server.disconnect", "term.rename", "term.join", "term.unsplit", "term.pane.left",
                                    "term.pane.right", "term.pane.up", "term.pane.down", "term.resize.left", "term.resize.right", "term.resize.up",
                                    "term.resize.down", "term.zoom", "ai.chat", "ai.add"] + (1...4).map { "panel.focus\($0)" }
 
@@ -1640,7 +1643,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if let t = Self.terminalBranches[id] {   // a panel command's ⌘ key in the terminal: its mark's command there
             item.title = (terminalActive && Self.keyWindow() === window ? commands.first { $0.id == t } : c)?.title ?? item.title
         }
-        if Self.terminalPane.contains(id) { return terminal.isShown && Self.keyWindow() === window }
+        if id == "ssh.reconnectAll" { return terminal?.disconnected.isEmpty == false && Self.keyWindow() === window }
+        if Self.terminalPane.contains(id) { return terminal?.isShown == true && Self.keyWindow() === window }
         if let t = Self.editorTitles[id] {   // a panel command's key in an editor: its branch there
             item.title = inEditor(id) ? t : c?.title ?? item.title
             if inEditor(id) { return true }   // keys stay put as tabs change: Copy Path beeps for an Untitled or a locked draft
@@ -1802,6 +1806,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             releaseIdleServers()
             updatePrompt()
         }
+        terminal.onNotify = { [unowned self] in notifyWhenDone($0) }
         terminal.onDirectory = { [unowned self] in follow($0) }
         terminal.onLink = { [unowned self] in openLink($1, flags: $2, in: $0) }
         terminal.onSelect = { [unowned self] in terminalSelected($0) }

@@ -38,6 +38,7 @@ Keys are written as on the Mac's menus: ⌃ Control, ⌥ Option, ⇧ Shift, ⌘ 
 | Keyboard focus to the sidebar (↑↓ choose, ↩ open, ⎋ back to the panel) | ⌃⇧S |
 | New tab / close tab (or click its ×) | ⌘T / ⌘W |
 | Next / previous tab | ⌃⇥, ⇧⌘] / ⌃⇧⇥, ⇧⌘[ |
+| Tabs with the mouse: move / close / menu | drag / middle button / right-click |
 | Swap panels / open the same folder in the other panel | ⌘U / ⌥= |
 | Go to a folder (bookmarks and frequent folders) | ⌘P |
 | Bookmark this folder (again: remove the bookmark) | ⌘D |
@@ -123,6 +124,9 @@ Keys are written as on the Mac's menus: ⌃ Control, ⌥ Option, ⇧ Shift, ⌘ 
 | Terminal: the pane to the left, right, above, below | ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ |
 | Terminal: move the pane's divider | ⌃⌘← ⌃⌘→ ⌃⌘↑ ⌃⌘↓ |
 | Terminal: the current pane over the whole tab, and back | ⇧⌘↩ |
+| Terminal: reopen the tab closed last (in the panels ⇧⌘T is the Folder Tree) | ⇧⌘T |
+| Terminal: rename a tab | double-click |
+| Terminal: an SSH session that ended — a new one / close its tab, or stop reconnecting | ↩ / ⎋ |
 | Terminal: [marks](terminal.md#marks-and-the-editor) — the last command, the one before / the next / copy the command's output | ⌘↑ / ⌘↓ / ⇧⌘A |
 | Terminal: the pane's text (the selection, the scrollback and the screen) in the editor, read-only | ⌥⌘O |
 | Terminal: open the [path or address](terminal.md#links) under the mouse — a file in the editor at its line, a folder in a panel, http(s) in the browser / show the path in a panel | ⌘-click / ⌥⌘-click |

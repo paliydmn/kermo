@@ -76,6 +76,11 @@ extension AppDelegate {
         cmd("ssh.reconnect", "Reconnect SSH Session", [], menu: "Server", group: 5, short: "Reconnect", aliases: "ssh") { app in
             if app.terminal.isShown { app.terminal.reconnect() } else { NSSound.beep() }
         },
+        cmd("ssh.reconnectAll", "Reconnect All SSH Sessions", [], menu: "Server", group: 5, aliases: "ssh restore") { app in
+            guard !app.terminal.disconnected.isEmpty else { return NSSound.beep() }
+            app.window.makeFirstResponder(app.terminal.show())
+            app.terminal.reconnectAll()
+        },
         cmd("ssh.config", "Edit SSH Config…", [], menu: "Server", group: 5, aliases: "ssh config hosts ~/.ssh/config") { $0.editSSHConfig() },
         cmd("remote.open", "Open Remote File", [], hidden: true) { $0.remoteOpen(.open) },
         cmd("remote.archive", "List Remote Archive", [], hidden: true) { $0.remoteArchiveList() },
@@ -253,6 +258,8 @@ extension AppDelegate {
         },
         cmd("term.mark.prev", "Previous Mark", [], menu: "View/Terminal Pane", group: 2, short: "Prev Mark", aliases: "terminal command prompt jump scroll") { $0.terminal.goToMark(by: -1) },
         cmd("term.mark.next", "Next Mark", [], menu: "View/Terminal Pane", group: 2, aliases: "terminal command prompt jump scroll") { $0.terminal.goToMark(by: 1) },
+        cmd("term.notify", "Notify When Done", [], menu: "View/Terminal Pane", group: 3, aliases: "alert command finished terminal",
+            on: { $0.terminal?.current?.awaited != nil }) { $0.notifyWhenDone() },
         cmd("term.zoom", "Zoom Pane", ["cmd+shift+return"], menu: "View/Terminal Pane", group: 3, short: "Zoom", aliases: "terminal split maximize pane whole tab") { $0.terminal.zoom() },
         cmd("view.activity", "Activity", ["cmd+opt+j"], menu: "View", group: 1,
             aliases: "copies transfers operations queue progress history retry failed", on: { $0.ops?.activityShown == true }) { $0.ops.toggleActivity() },

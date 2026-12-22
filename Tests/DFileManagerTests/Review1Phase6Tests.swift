@@ -63,7 +63,7 @@ private func titles(_ nodes: [AppDelegate.MenuNode]) -> [String] {
     #expect(titles(AppDelegate.menuItems(app.commands, in: "Server")) == [
         "Connect to Server…", "New SSH Session…", "New Server…", "—", "Overview", "Services…", "Containers…", "Ports & Tunnels ▸", "—",
         "Reopen as Root", "Reopen as User", "—", "Copy SSH Key to Server…", "File History…", "Watch Server…", "Run on Servers…", "—",
-        "Disconnect", "Reconnect SSH Session", "Edit SSH Config…", "Production Log"])
+        "Disconnect", "Reconnect SSH Session", "Reconnect All SSH Sessions", "Edit SSH Config…", "Production Log"])
     #expect(titles(AppDelegate.menuItems(app.commands, in: "View")).prefix(11) == ["Sidebar", "AI Chat", "Add to Chat", "Quick View", "Terminal", "Maximize Terminal", "Terminal Pane ▸", "Activity", "—",
                                                                                   "Tabs ▸", "Panels ▸"])
     #expect(titles(AppDelegate.menuItems(app.commands, in: "View/Sort By")) == ["Name", "Size", "Modified", "—", "Reverse"])
@@ -114,6 +114,7 @@ private func titles(_ nodes: [AppDelegate.MenuNode]) -> [String] {
     let switches = ["view.sidebar", "ai.chat", "view.quickview", "view.terminal", "view.terminalFull", "view.activity", "view.hidden", "view.perms",
                     "view.gitOnly", "go.bookmark", "view.sort.name", "view.sort.size", "view.sort.mtime", "view.sort.reverse", "app.update.auto",
                     "monitor.keepAwake", "monitor.slowOnBattery", "monitor.openAtLogin",   // Settings' switches
+                    "term.notify",
                     "text.wrap", "text.invisibles", "text.indent.tabs", "text.indent.2", "text.indent.4"]   // an editor's
     #expect(Set(app.commands.filter { $0.on != nil }.map(\.id)) == Set(switches))
     let item = NSMenuItem(title: "", action: NSSelectorFromString("menuCommand:"), keyEquivalent: "")
