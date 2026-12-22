@@ -72,19 +72,19 @@ Each ↩ you type at a shell marks the line it was typed on, as in Terminal.app:
 ## Tabs
 
 - **A tab is named after where it is:** `nginx` for a local shell in that folder, `web-01 · nginx` for a server's — once its shell has said the folder ([Shell integration](#shell-integration)); before that, or in the home folder, `web-01`. Two tabs with one name get a number: `web-01`, `web-01 (2)`. The tooltip has the whole path and the title the program set.
-- **Rename:** double-click the tab, or **Rename Terminal Tab…** in its menu or ⇧⌘P. ↩ or a click elsewhere keeps the name, ⎋ doesn't, an empty name gives the tab its own back. A production or root tab keeps its chip whatever its name is.
+- **Rename:** double-click the tab, or **Rename Terminal Tab…** in its menu or ⇧⌘P. ↩ keeps the name, ⎋ or a click elsewhere doesn't, an empty name gives the tab its own back. A production or root tab keeps its chip whatever its name is.
 - **The mouse:** drag a tab to move it, the middle button closes it, a right-click opens its menu: Close Other Tabs, Close Tabs to the Right, Rename, Duplicate, Join, Reconnect, Notify When Done, Reopen Closed Tab. **View ▸ Tabs** has the moving and closing ones for the tab in front. Closing several tabs asks once if something is still running in any of them.
 - **When the tabs don't fit,** the row scrolls and **+N** at its right end says how many aren't in view; a click lists every tab.
-- **⇧⌘T** (**Reopen Closed Tab**) brings back the tab closed last, up to twenty of them: its panes, their folders, its name. A local one is a new shell there; an SSH one waits for ↩. What was on the screen and what was running are gone. A shell that ended by itself (`exit`, ⌃D) isn't kept.
+- **⇧⌘T** (**Reopen Closed Tab**) brings back the tab closed last, up to twenty of them: its panes, their folders, its name. A local one is a new shell there; an SSH one connects again (a locked server asks for Touch ID first). What was on the screen and what was running are gone. A shell that ended by itself (`exit`, ⌃D) isn't kept.
 - **After a restart** the tabs come back in the same order, with their panes and names. A local shell starts when you first show its tab, in the folder it was in, or in the nearest one that's still there, and the tab says so. SSH sessions come back not connected: nothing is sent to a server until you ask. Panes start at equal sizes.
 
 ## When a session ends
 
 A tab whose `ssh` ended stays, with what was on its screen, and says why. **↩** or its **Reconnect** button starts a new session in the same folder, ⎋ closes the tab.
 
-- **A dropped connection comes back by itself** (Wi-Fi changed, the Mac slept, the server restarted): the tab says *connection lost — reconnecting…* and its dot becomes a ring. Kermo tries five times, further and further apart, and only while this Mac has a network; a server's tabs share one try. **↩** tries now, **⎋** stops.
+- **A dropped connection comes back by itself** (Wi-Fi changed, the Mac slept, the server restarted): the tab says *connection lost — reconnecting…* and its dot becomes a ring. Kermo tries five times, further and further apart, and only while this Mac has a network; a server's tabs share one try. **↩** tries now, **⎋** stops, and so does locking the screen.
 - **It's a new session.** What ran in the old one has ended with it, unless it ran in tmux, screen or the like; the tab says `[new session on web-01 in /srv/app]`. Nothing is typed into it.
-- **Never by itself:** to a production server, as root, or to a server locked with Touch ID — there you press ↩. Nor after `exit`, after Disconnect, when the login was never through, within three seconds of something typed in the tab, or a second time within a minute.
+- **Never by itself:** to a production server, as root, or to a server locked with Touch ID (unless you unlocked it within the last five minutes) — there you press ↩. Nor after `exit`, after Disconnect, when the login was never through, within three seconds of something typed in the tab, or a second time within a minute.
 - **It never asks for a password by itself:** only a key or a saved password is used. A server that refuses the login or shows another host key isn't tried again.
 - **Reconnect All SSH Sessions** (the **Server** menu, a tab's menu, or **Reconnect All (3)** in the tab when more than one is off) starts every ended session, production's and root's too. A server's first session logs in, its others use that connection, so you're asked once a server.
 - To turn it off: **Reconnect dropped SSH sessions** in Settings › Terminal ([Options](#options)).
@@ -96,6 +96,7 @@ While a long command runs, choose **Notify When Done** (the pane's **⋯**, the 
 - It's for that one command. Choose it again to turn it off.
 - **The command line is never in the notification:** it may hold a password, and notifications show on a locked screen. A local command's program is named (`make`), without its arguments.
 - With that pane in front of you there's no notification: you see it end.
+- On a server without that exit code the notification says *ready for input*: a command that stopped to ask something looks the same as one that finished.
 - On a server the shell has to say when it's back at its prompt: zsh, bash 5.1 and later and fish do. For another one Kermo says so instead of guessing. In a local tab with `ssh` running in it, what happens over there can't be seen: use an SSH tab.
 - If the connection is lost meanwhile, the notification says that, and that it isn't known whether the command finished.
 

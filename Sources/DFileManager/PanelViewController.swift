@@ -2521,6 +2521,27 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                   italic: italic, button: button)
     }
 
+    /// What a tab says: a row whose tabs are the same ones sets just this (`TabStrip`).
+    static func tabTitle(_ parts: [(NSAttributedString?, String)], current: Bool, italic: Bool = false) -> NSAttributedString {
+        let size = NSFont.smallSystemFontSize
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.lineBreakMode = .byTruncatingMiddle
+        let pad = NSTextAttachment()
+        let before: CGFloat = parts.first?.0 == nil ? 16 : 2   // its marks take room enough: the server's name gets the rest
+        (pad.image, pad.bounds) = (NSImage(size: NSSize(width: before, height: 1)), NSRect(x: 0, y: 0, width: before, height: 1))
+        let text = NSMutableAttributedString(attachment: pad)
+        let plain = current ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
+        let font = italic ? NSFontManager.shared.convert(plain, toHaveTrait: .italicFontMask) : plain
+        for (n, (lead, title)) in parts.enumerated() {
+            if n > 0 { text.append(NSAttributedString(string: "  │  ", attributes: [.foregroundColor: NSColor.tertiaryLabelColor])) }
+            if let lead { text.append(lead); text.append(NSAttributedString(string: " ")) }
+            text.append(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: current ? NSColor.labelColor : NSColor.secondaryLabelColor]))
+        }
+        text.addAttributes([.paragraphStyle: style], range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
     /// A tab of several terminal panes: their titles side by side, each after its `lead` (its state, its chips). `tint`:
     /// the line's color (production's, root's) instead of the accent. `button`: one of a subclass (the editor's tabs).
     static func tabButton(_ parts: [(NSAttributedString?, String)], tint: NSColor? = nil, tip: String, index i: Int, current: Bool,
@@ -2531,27 +2552,11 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         b.setButtonType(.pushOnPushOff)
         b.bezelStyle = .accessoryBarAction
         b.controlSize = .small
-        let size = NSFont.smallSystemFontSize
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        style.lineBreakMode = .byTruncatingMiddle
         // Room for the ×: a blank image after the title, so the cell keeps the title out of it — trailing spaces
         // were dropped when a long title got shortened, and it ran under the ×. The same room before keeps it centered.
-        let room = NSImage(size: NSSize(width: 16, height: 1))
-        b.image = room
+        b.image = NSImage(size: NSSize(width: 16, height: 1))
         b.imagePosition = .imageTrailing
-        let pad = NSTextAttachment()
-        (pad.image, pad.bounds) = (room, NSRect(x: 0, y: 0, width: 16, height: 1))
-        let text = NSMutableAttributedString(attachment: pad)
-        let plain = current ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
-        let font = italic ? NSFontManager.shared.convert(plain, toHaveTrait: .italicFontMask) : plain
-        for (n, (lead, title)) in parts.enumerated() {
-            if n > 0 { text.append(NSAttributedString(string: "  │  ", attributes: [.foregroundColor: NSColor.tertiaryLabelColor])) }
-            if let lead { text.append(lead); text.append(NSAttributedString(string: " ")) }
-            text.append(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: current ? NSColor.labelColor : NSColor.secondaryLabelColor]))
-        }
-        text.addAttributes([.paragraphStyle: style], range: NSRange(location: 0, length: text.length))
-        b.attributedTitle = text
+        b.attributedTitle = tabTitle(parts, current: current, italic: italic)
         b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         b.refusesFirstResponder = true
         b.state = current ? .on : .off

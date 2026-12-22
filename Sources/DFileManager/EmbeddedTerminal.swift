@@ -52,6 +52,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         /// A local shell back from a restart and not started yet: the folder it starts in, once its tab is shown
         /// (`wake`) — a launch doesn't pay for each tab's .zshrc. Till then nothing runs: not busy, takes no line.
         var waiting: String?
+        var waking = false   // that folder is being looked for
         var entering = false      // a `cd` typed and not seen done (`enter`): busy — a line now would run before it
         /// What happened in it while it wasn't shown (a tab behind another, a pane under a zoom): until it shows again.
         var news: News?
@@ -268,9 +269,9 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     var tabs: [Tab] { groups.flatMap(\.panes) }
     private var index = 0   // the current group
     /// The servers a dropped session is being logged in to again (`retry`): each one's way to stop.
-    var retries: [String: CancelFlag] = [:]
-    /// Kermo is in front with its main window (tests: theirs).
-    var inFront: @MainActor () -> Bool = { NSApp.isActive }
+    var retries: [SFTPTarget: CancelFlag] = [:]
+    /// Kermo is in front, and the terminal's window is its main one: not the editor's over it, nor minimised (tests: theirs).
+    lazy var inFront: @MainActor () -> Bool = { [unowned self] in NSApp.isActive && host.window?.isMainWindow == true }
     var onNotify: ((Tab) -> Void)?
     private var closing: [Tab] = []   // killed, waiting for the process to go
     private let container = NSStackView()
@@ -479,11 +480,12 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             // Typed ahead: the pty holds it until the shell reads — the first prompt is unknowable (the child is the foreground
             // group from forkpty on, .zshrc still running). A .zshrc that flushes input loses it: a known limit.
             shell(in: cwd)
-            let t = current!
+            let t = current!, asked = ProcessInfo.processInfo.systemUptime
             Task {   // not in the folder the shell ends up in if `cwd` is gone: an `rm *` there. Off the main thread: a share that doesn't answer
                 let there = await Blocking.run { Self.isFolder(cwd) }
-                if there { t.view.type(line + "\r") }
-                else { t.view.say("[\(cwd.listed) is gone: not run]\r\n") }
+                if !there { t.view.say("[\(cwd.listed) is gone: not run]\r\n") }
+                else if t.view.lastInput > asked { t.view.say("\r\n[you typed meanwhile: not run]\r\n") }   // it would go on in that line
+                else { t.view.type(line + "\r") }
             }
         }
         return show()
@@ -519,9 +521,11 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     /// Starts a restored or reopened shell, its tab shown: in its folder, or the nearest above it still there — looked
     /// for off the main thread: it may be on a share that doesn't answer.
     private func wake(_ t: Tab) {
-        guard let dir = t.waiting else { return }
+        guard let dir = t.waiting, !t.waking else { return }   // each render comes here: one look, a stalled share holds its thread
+        t.waking = true
         Task {
             let there = await Blocking.run { Self.isFolder(dir) ? dir : PanelViewController.nearestFolder(above: dir) }
+            t.waking = false
             guard t.waiting == dir, tabs.contains(where: { $0 === t }) else { return }   // started meanwhile, or closed
             t.waiting = nil
             if there != dir { t.view.say("[\(dir.listed) is gone: this is \(there.listed)]\r\n") }
@@ -851,7 +855,6 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     func start(_ tab: Tab, cwd: String?, auto: Bool = false) {
         tab.titles(plain: tab.command == nil)
         (tab.loggedIn, tab.byKermo, tab.auto, tab.began) = (false, false, auto, ProcessInfo.processInfo.systemUptime)
-        if tab.host != nil, tab.command == nil { tab.command = cwd.map { SSHCommand.shell(in: $0) } }
         tab.exitStatus = nil
         tab.view.say("\u{1b}[?2004l")   // a dropped session's bracketed paste isn't the new one's (`takesText`)
         (tab.cwd, tab.asked) = (nil, cwd)
@@ -900,8 +903,14 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         Task {
             let login = await Blocking.run { SFTP.beginLogin(t, cancel: nil) }
             guard tabs.contains(where: { $0 === tab }) else { login?.end(); return }
+            guard !tab.byKermo, !(tab.auto && tab.view.lastInput > tab.began) else {   // Disconnect meanwhile; typed into a tab coming back: half a line would reach the new shell
+                login?.end()
+                ended(tab, status: -1)
+                return render()
+            }
+            if tab.auto { tab.view.say("\r\n\u{1b}[33m[new session on \(SavedServer.name(for: t).listed) in \(tab.asked?.listed ?? "its home folder")]\u{1b}[0m\r\n") }
             SFTP.noteMaster(t)   // ControlMaster=auto: this ssh may become the shared connection
-            launch(tab, "/usr/bin/ssh", (tab.auto ? ["-o", "BatchMode=yes"] : []) + SSHCommand.arguments(t, command: tab.command), cwd: NSHomeDirectory())
+            launch(tab, "/usr/bin/ssh", (tab.auto ? ["-o", "BatchMode=yes"] : []) + SSHCommand.arguments(t, command: tab.command ?? tab.asked.map { SSHCommand.shell(in: $0) }), cwd: NSHomeDirectory())
             tab.command = nil
             render()   // its tab was drawn before ssh ran: off till the next redraw (D-104)
             let pid = tab.view.process?.shellPid ?? 0
@@ -1092,9 +1101,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         if t.host != nil, !t.isRunning, !t.view.findBarHasKeys,   // ↩ and ⎋ in the find bar are the bar's
            e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, [36, 76, 53].contains(e.keyCode) {
             if e.keyCode != 53 { reconnect() } else if t.retrying {   // ⎋ first stops it, then closes the tab
-                stopRetrying(t)
-                offer(t, why: "Not connected")
-                render()
+                giveUp([t])
             } else { close(t.id) }
             return true
         }
@@ -1298,7 +1305,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         tab.followers = []   // its server didn't let it in: they stay as they are
         guard tab.host != nil else { return }
         if tab.view.terminalInputStateSnapshot()?.isAlternateBuffer == true { tab.view.say("\u{1b}[?1049l") }   // vim went with it: what follows is under the shell's lines
-        tab.view.say("\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1003l\u{1b}[?1006l\u{1b}[?1l\u{1b}[?25h\u{1b}[0m")   // nor does it read the mouse
+        tab.view.say("\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1003l\u{1b}[?1006l\u{1b}[?1004l\u{1b}[=0;1u\u{1b}[?1l\u{1b}[?25h\u{1b}[0m")   // nor does it read the mouse, the focus, kitty's keys
         offer(tab, why: status == -1 ? "Not connected" : status == Self.bySignal ? "ssh ended by a signal" : SSHCommand.describe(status: status))
     }
 
@@ -1398,8 +1405,8 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         tab.exitStatus = status
         closing.removeAll { $0 === tab }
         guard tabs.contains(where: { $0 === tab }) else { return }
+        lost(tab, dropped: tab.host != nil && status == 255 << 8 && !tab.byKermo)
         guard let t = tab.target else { return remove(tab) }
-        lost(tab)
         tab.retrying = drop(tab, status: status).reconnects
         ended(tab, status: status)
         render()
@@ -1665,7 +1672,7 @@ final class DropTerminalView: LocalProcessTerminalView {
     }
     private(set) var marks: [Mark] = []
     /// When something was last typed, pasted or dropped (uptime) — told by each way in: SwiftTerm hands it to the process
-    /// past the view —, and the last ↩ that ran.
+    /// past the view —, and the last ↩ at a prompt.
     private(set) var lastInput = -TimeInterval.infinity
     private(set) var lastReturn: Date?
     func noteInput() { lastInput = ProcessInfo.processInfo.systemUptime }
@@ -1755,10 +1762,10 @@ final class DropTerminalView: LocalProcessTerminalView {
     private func markReturn() {
         explainButton?.removeFromSuperview()   // the next command: the last one's ✨ goes
         failedEnd = nil
-        lastReturn = Date()
         guard let now = look(), !now.alt, now.bracketed || !promptSaysSo,
               let s = terminalContentSnapshot(region: .rows(max(now.top, now.cursor - 50)..<now.cursor + 1), buffer: .normal),
               var i = s.rows.indices.last else { return }
+        lastReturn = Date()
         while i > 0, s.rows[i].isWrapped { i -= 1 }
         let row = s.rows[i].absoluteRow
         marks.removeAll { $0.row >= row }

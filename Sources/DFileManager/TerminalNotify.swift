@@ -23,15 +23,17 @@ extension EmbeddedTerminal {
         if t.host != nil, !t.view.promptSaysSo { return "\(SavedServer.name(for: t.target!))'s shell doesn't say when it's done (no bracketed paste)" }
         let a = Awaited(since: t.view.lastReturn ?? Date(), program: t.foreground)
         t.awaited = a
-        a.exits = t.view.observeOscEvents { [weak self, weak t] e in
+        a.exits = t.view.observeOscEvents { [weak self, weak t, weak a] e in
             guard e.code == 133, let code = DropTerminalView.exitCode(e.payload) else { return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { if let self, let t, t.awaited === a { self.done(t, exit: code) } } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { if let self, let t, let a, t.awaited === a { self.done(t, exit: code) } } }
         }
         Task { [weak self, weak t] in   // looked at only while it's waited for
             var seen = 0
             while let self, let t, t.awaited === a, t.isRunning {
                 seen = t.takesText ? seen + 1 : 0
-                if seen == (t.host == nil ? 1 : 2) { return self.done(t, exit: nil) }   // a server's program may ask for a paste a moment
+                // Between the jobs of `a && b` or a loop the shell has the terminal a moment: its line editor isn't up then.
+                // One that never says so, though a program in it did (a REPL in macOS's own bash): longer.
+                if seen == (t.host == nil && t.view.promptSaysSo && !t.bracketed ? 10 : 2) { return self.done(t, exit: nil) }
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
@@ -41,15 +43,16 @@ extension EmbeddedTerminal {
     private func done(_ t: Tab, exit code: Int32?) {
         guard let a = t.awaited else { return }
         t.awaited = nil
-        say(t, "command finished", [a.program, code.map { "exit \($0)" }, Activity.duration(Date().timeIntervalSince(a.since))])
+        // On a server, without the shell's word, a program's own prompt (a question, a REPL) looks the same.
+        say(t, t.host != nil && code == nil ? "ready for input" : "command finished", [a.program, code.map { "exit \($0)" }, Activity.duration(Date().timeIntervalSince(a.since))])
         render()
     }
 
     /// Its session ended under a command waited for: how the command did isn't known.
-    func lost(_ t: Tab) {
+    func lost(_ t: Tab, dropped: Bool) {
         guard t.awaited != nil else { return }
         t.awaited = nil
-        say(t, "connection lost", ["not known whether the command finished"])
+        say(t, dropped ? "connection lost" : "session ended", ["not known whether the command finished"])
     }
 
     /// Not while you see it. The name is the tab's or its server's, never the title: a shell may put the command line there.

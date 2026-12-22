@@ -423,7 +423,7 @@ enum Masters {
 
     private static let network = NWPathMonitor()
     /// This Mac has a network (tests: theirs).
-    nonisolated(unsafe) static var online: @Sendable () -> Bool = { network.currentPath.status == .satisfied }
+    nonisolated(unsafe) static var online: @Sendable () -> Bool = { network.currentPath.status != .unsatisfied }
     static func stopOnNetworkChange() {
         let changed = changes { (_: Network) in Task { await stop(now: false) } }
         network.pathUpdateHandler = { changed(Network($0)) }

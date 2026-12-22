@@ -503,7 +503,7 @@ private let powerSourceChanged = Notification.Name("KermoPowerSourceChanged")
     /// The quiet login failed: a refusal means it would ask — "needs login", a click's; anything else is retried.
     /// ponytail: told apart by ssh's words; a server that refuses a key for another reason waits for the click too.
     nonisolated static func wouldAsk(_ why: String) -> Bool {
-        ["Permission denied", "Host key verification failed", "passphrase", "Authentication"].contains(where: why.contains)
+        ["Permission denied", "Host key verification failed", "host key has changed", "passphrase", "Authentication", "authentication failures"].contains(where: why.contains)
     }
     private func loginFailed(_ key: String, _ why: String, cancel: CancelFlag) {
         guard let s = servers[key], s.channel === cancel else { return }

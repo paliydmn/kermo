@@ -155,7 +155,18 @@ extension TabStripHost {
             if numbered, n > 1 { item.parts[item.parts.count - 1].1 += " (\(n))" }
             return item
         }
+        // The same tabs, as for each title a program sets: their words only (20 made anew took 32 ms).
+        let same = current == self.current && items.count == self.items.count && zip(items, self.items).allSatisfy { $0.id == $1.id && $0.tint == $1.tint }
         (self.items, self.current) = (items, current)
+        if same {
+            for (item, b) in zip(items, tabs.arrangedSubviews.compactMap { $0 as? SessionTab }) {
+                let title = PanelViewController.tabTitle(item.parts, current: item.id == current)
+                if b.attributedTitle != title { b.attributedTitle = title }
+                b.toolTip = item.tip
+                b.menu?.title = item.name
+            }
+            return
+        }
         tabs.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (i, item) in items.enumerated() {
             let b = PanelViewController.tabButton(item.parts, tint: item.tint, tip: item.tip, index: i, current: item.id == current, target: self,

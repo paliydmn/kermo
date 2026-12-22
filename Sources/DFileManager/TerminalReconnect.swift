@@ -46,13 +46,16 @@ extension EmbeddedTerminal {
 
     /// One login a server, whatever number of its tabs waits: four tabs each trying would look like an attack to it.
     func retry(_ t: SFTPTarget) {
-        let key = ServerRow.key(t)
-        guard retries[key] == nil else { return }
+        guard !retries.keys.contains(where: { ServerLock.same($0, t) }) else { return }
         let cancel = CancelFlag(), login = Self.quietLogin
-        retries[key] = cancel
+        retries[t] = cancel
         Task { [weak self] in
             var why = "Not connected"
             await ServerLock.learn([t])   // root's by ~/.ssh/config, production's by another name
+            if let self, retries.keys.contains(where: { $0 != t && ServerLock.same($0, t) }) || waiting(for: t).isEmpty {   // one server written two ways
+                if retries[t] === cancel { retries[t] = nil }
+                return
+            }
             for wait in Self.waits {
                 try? await Task.sleep(for: .seconds(wait))
                 while !Masters.online(), !cancel.isCancelled { try? await Task.sleep(for: .seconds(2)) }   // no network: no try spent
@@ -60,24 +63,25 @@ extension EmbeddedTerminal {
                 let r = await Blocking.run { Result { try login(t, cancel) } }
                 guard !cancel.isCancelled else { break }
                 if case .failure(let e) = r {
-                    why = e.localizedDescription.split(whereSeparator: \.isNewline).last.map(String.init) ?? why
+                    let lines = e.localizedDescription.split(whereSeparator: \.isNewline).map(String.init)
+                    why = ((e as? SFTPError)?.hostKey == nil ? lines.last : lines.first) ?? why
                     if ToolMonitor.wouldAsk(e.localizedDescription) { break }   // refused, not unreachable: again is no use, and fail2ban counts
                     continue
                 }
                 guard let self else { return }
-                retries[key] = nil
-                for tab in waiting(for: key) { comeBack(tab) }
+                retries[t] = nil
+                for tab in waiting(for: t) { comeBack(tab) }
                 onChange?()   // nobody waits any more: the connection goes (`releaseIdleServers`)
                 return
             }
             guard let self else { return }
-            guard retries[key] === cancel else { onChange?(); return }   // stopped: a login that got through meanwhile goes too
-            retries[key] = nil
-            for tab in waiting(for: key) { settle(tab, why: why) }
+            guard retries[t] === cancel else { onChange?(); return }   // stopped: a login that got through meanwhile goes too
+            retries[t] = nil
+            for tab in waiting(for: t) { settle(tab, why: why) }
         }
     }
 
-    private func waiting(for key: String) -> [Tab] { tabs.filter { $0.retrying && $0.target.map(ServerRow.key) == key } }
+    private func waiting(for t: SFTPTarget) -> [Tab] { tabs.filter { $0.retrying && $0.target.map { ServerLock.same($0, t) } == true } }
 
     /// Its server's connection is up: a new shell in the folder the old one was in — once nothing has been typed in the
     /// tab for a while: a line half typed must not go on in it.
@@ -87,7 +91,6 @@ extension EmbeddedTerminal {
             guard tab.retrying, tabs.contains(where: { $0 === tab }), let t = tab.target else { return }
             guard Self.mayRetry(t) else { return settle(tab, why: "Not connected") }
             tab.retrying = false
-            tab.view.say("\r\n\u{1b}[33m[new session on \(SavedServer.name(for: t).listed) in \(tab.cwd?.listed ?? "its home folder")]\u{1b}[0m\r\n")
             start(tab, cwd: tab.cwd, auto: true)
             render()
         }
@@ -100,20 +103,27 @@ extension EmbeddedTerminal {
         render()
     }
 
-    /// ⎋ in a tab that reconnects, Disconnect, ↩: `tab` waits no more — with the last one of its server the tries end.
+    /// Those of `these` that reconnect don't any more, and wait for ↩: ⎋, Disconnect, the screen locked.
+    func giveUp(_ these: [Tab]) {
+        for tab in these where tab.retrying {
+            stopRetrying(tab)
+            settle(tab, why: "Not connected")
+        }
+    }
+
+    /// `tab` waits no more — with the last one of its server the tries end.
     func stopRetrying(_ tab: Tab) {
         guard tab.retrying else { return }
         tab.retrying = false
-        guard let key = tab.target.map(ServerRow.key), waiting(for: key).isEmpty else { return }
-        retries.removeValue(forKey: key)?.cancel()
+        guard let t = tab.target, waiting(for: t).isEmpty else { return }
+        for k in retries.keys where ServerLock.same(k, t) { retries.removeValue(forKey: k)?.cancel() }
     }
 
     /// Disconnect, before its connection ends: its sessions' ends aren't drops, and nothing goes on trying.
     func letGo(where match: (SFTPTarget) -> Bool) {
-        for tab in tabs where tab.target.map(match) == true {
-            tab.byKermo = true
-            if tab.retrying { stopRetrying(tab); settle(tab, why: "Not connected") }
-        }
+        let its = tabs.filter { $0.target.map(match) == true }
+        its.forEach { $0.byKermo = true }
+        giveUp(its)
     }
 
     var disconnected: [Tab] { tabs.filter { $0.host != nil && $0.exitStatus != nil } }
@@ -132,7 +142,7 @@ extension EmbeddedTerminal {
             for (_, tabs) in servers {
                 if ServerLock.needsUnlock(tabs[0].target!), await !ServerLock.authorize(tabs[0].target!) { continue }
                 let still = tabs.filter { t in t.exitStatus != nil && self.tabs.contains { $0 === t } }   // closed, or ↩ meanwhile
-                still.forEach(stopRetrying)
+                giveUp(still)
                 guard let first = still.first else { continue }
                 first.followers = Array(still.dropFirst())
                 again(first)

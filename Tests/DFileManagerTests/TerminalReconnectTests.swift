@@ -1,5 +1,5 @@
 import AppKit
-import DFMCore
+@testable import DFMCore
 import Testing
 @testable import DFileManager
 
@@ -80,6 +80,14 @@ extension ServerLockTests {
     await until { term.retries.isEmpty }
     #expect(refused.count == 1 && term.tabs.allSatisfy { !$0.retrying && text($0).contains("Permission denied") && $0.reconnect != nil })
 
+    // Another host key: one try, and the tab says that, not where the old key is.
+    let changed = Logins(), new = HostKeyChange(host: "dfm-25.invalid", file: "/tmp/known_hosts", line: 12, keyType: "ED25519", fingerprint: "SHA256:x")
+    EmbeddedTerminal.quietLogin = { t, _ in changed.note(t); throw SFTPError(message: new.message(t.host), connection: true, hostKey: new) }
+    term = terminal(["me@dfm-25.invalid"])
+    await dropped(term)
+    await until { term.retries.isEmpty }
+    #expect(changed.count == 1 && text(term.tabs[0]).contains("host key has changed") && !text(term.tabs[0]).contains("Old key"))
+
     let away = Logins()
     EmbeddedTerminal.quietLogin = { t, _ in away.note(t); throw Refused(errorDescription: "ssh: connect to host x port 22: Operation timed out") }
     term = terminal(["me@dfm-25.invalid"])
@@ -88,7 +96,7 @@ extension ServerLockTests {
     #expect(away.count == 3 && !term.tabs[0].retrying && text(term.tabs[0]).contains("timed out"))
 
     // Held in the login: each way out cancels it, and its late yes starts nothing.
-    for way in ["disconnect", "escape", "close"] {
+    for way in ["disconnect", "escape", "close", "lock"] {
         let held = Logins()
         EmbeddedTerminal.quietLogin = { t, cancel in
             held.note(t)
@@ -101,6 +109,7 @@ extension ServerLockTests {
         #expect(t.retrying && term.retries.count == 1)
         switch way {
         case "disconnect": term.letGo { _ in true }
+        case "lock": term.giveUp(term.tabs)
         case "escape": #expect(term.handleKey(key(53)) && term.tabs.count == 1, "⎋ stops it, the tab stays")
         default: term.close(t.id)
         }
@@ -180,11 +189,53 @@ extension ServerLockTests {
     #expect(posted.map(\.title) == ["me@dfm-25.invalid: connection lost"] && posted.first?.body == "not known whether the command finished")
 
     posted = []
+    await shell("exit 0")   // `make; exit`
+    #expect(term.toggleNotify(t) == nil)
+    await until { !posted.isEmpty }
+    #expect(posted.map(\.title) == ["me@dfm-25.invalid: session ended"])
+
+    posted = []
+    await shell("printf '\\033[?2004hGo on? '; sleep 30")   // no exit code: it may be a question
+    #expect(term.toggleNotify(t) == nil)
+    await until { !posted.isEmpty }
+    #expect(posted.map(\.title) == ["me@dfm-25.invalid: ready for input"])
+    t.view.process.terminate()
+    await until { t.exitStatus != nil }
+
+    posted = []
     front = true   // seen as it happens
     await shell("printf '\\033[?2004h$ '; sleep 30")
     #expect(term.toggleNotify(t) == nil)
     await until { t.awaited == nil }
     #expect(posted.isEmpty)
     t.view.process.terminate()
+}
+}
+
+extension ServerLockTests {
+/// Between the jobs of a loop the shell has the terminal a moment: that isn't its end. (`zsh -f`: no history of yours.)
+@MainActor @Test func aLoopIsntDoneBetweenItsJobs() async throws {
+    let notices = ToolJobs.notices
+    defer { ToolJobs.notices = notices }
+    var posted: [String] = []
+    ToolJobs.notices = .init(allowed: { true }, ask: {}, post: { _, title, body, _ in posted.append(title + " " + body) })
+    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    let panels = NSView(frame: w.contentView!.bounds)
+    w.contentView!.addSubview(panels)
+    windows.append(w)
+    let term = EmbeddedTerminal(covering: panels)   // not shown: its shell doesn't start by itself
+    term.restore(.init(tabs: [try JSONDecoder().decode(EmbeddedTerminal.SavedTab.self, from: Data(#"{"vertical":true,"panes":[{"folder":"/"}]}"#.utf8))], shown: 0))
+    let t = try #require(term.tabs.first)
+    t.waiting = nil
+    term.launch(t, "/bin/zsh", ["-f", "-i"], execName: "-zsh", cwd: "/")
+    #expect(await term.waitForText(t, seconds: 20))
+    t.view.type("for i in 1 2 3 4 5 6; do sleep 0.3; : {1..300000}; done; sleep 1\r")
+    let from = Date()
+    await until { !t.isAtPrompt }
+    #expect(term.toggleNotify(t) == nil)
+    await until { !posted.isEmpty }
+    #expect(Date().timeIntervalSince(from) >= 2.8 && posted.count == 1, "\(posted)")
+    #expect(posted.first?.contains("command finished") == true)
+    term.close(t.id)
 }
 }

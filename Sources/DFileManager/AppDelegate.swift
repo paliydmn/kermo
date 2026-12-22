@@ -125,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         ServerLock.onRelock = { [unowned self] in
             tunnels.relock(savedServers)
             for s in savedServers where s.locked { looked[ServerRow.key(s.target)] = nil }   // a locked server's look ends with the lock
+            if let terminal { terminal.giveUp(terminal.tabs) }   // the tries under way; a session that drops as the Mac wakes does come back
             releaseIdleServers()
         }
         tunnels.changed = { [unowned self] in
@@ -351,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         tunnels.stopAll()   // first: a client connecting now would start a login
         askpass?.stop()   // a login still asking falls back to the dialog
         agents?.stop()
+        terminal?.retries.values.forEach { $0.cancel() }   // a login under way would outlive the app
         // No logged-in connection outlives the app. All at once: each may take up to `SFTP.stopWait`.
         let masters = Array(SFTP.masterTargets)
         DispatchQueue.concurrentPerform(iterations: masters.count) { SFTP.stopMaster(masters[$0], now: true) }
@@ -1252,11 +1254,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         tunnels.stopTemporaries(server: key)   // Forward Port's
         tunnels.endHeld(key)   // connections kept from before the screen locked, or from before an edit
         // First: an SSH tab ending or the last file tab closing lets releaseIdleServers end it only gently (`-O stop`).
-        terminal?.letGo { ServerRow.key($0) == key }   // before: their ends aren't drops to reconnect from
+        let written = SFTP.masterTargets.union(savedServers.map(\.target)).union((terminal?.tabs ?? []).compactMap(\.target)).filter { ServerRow.key($0) == key }
+        let isIt = { (t: SFTPTarget) in ServerRow.key(t) == key || written.contains { ServerLock.same($0, t) } }   // the same connection by another name
+        terminal?.letGo(where: isIt)   // before: their ends aren't drops to reconnect from
         await Masters.stop(now: true) { ServerRow.key($0) == key }
         // Its SSH tabs' ssh too: a master stopped after a wake or a network change is no longer known, nor reachable by
         // `-O exit` (its socket is gone), and keeps a session that ran on it.
-        terminal?.hangUp { ServerRow.key($0) == key }
+        terminal?.hangUp(where: isIt)
         for p in panels { p.serverTabs.filter { ServerRow.key($0.target) == key }.forEach { p.closeRemote($0.id) } }   // its lists and overviews too
     }
 
