@@ -96,8 +96,9 @@ private func words(_ s: String) -> [String] {
     #expect(rest.contains(KeySlot(key: "⌃⇧O", label: "Maximize", id: "view.terminalFull")))
     #expect(rest.contains(KeySlot(key: "⌘T", label: "New Tab", id: "tab.new")) && rest.contains { $0.id == "term.split.right" })
     #expect(rest.compactMap(\.id).allSatisfy(AppDelegate.terminalCommands.contains))
-    #expect(AppDelegate.terminalCmdKeys == ["app.palette", "go.up", "open.inside", "mark.none"] && !AppDelegate.terminalCommands.contains("app.palette"),
-            "⇧⌘P and the marks' ⌘ keys from the terminal; F9 stays mc's, ⌫ the shell's")
+    #expect(AppDelegate.terminalCmdKeys == ["app.palette", "go.tree", "go.up", "open.inside", "mark.none"] && !AppDelegate.terminalCommands.contains("app.palette"),
+            "⇧⌘P, ⇧⌘T and the marks' ⌘ keys from the terminal; F9 and F10 stay mc's, ⌫ the shell's")
+    #expect(!AppDelegate.takesFromTerminal("go.tree", command: false, inText: false) && AppDelegate.takesFromTerminal("go.tree", command: true, inText: false))
     let terminal = AppDelegate.terminalCommands.compactMap { id in commands.first { $0.id == id } }
     let panes = KeyBarModel.layers(terminal, terminal: true).first { $0.mods == [.command, .option] }?.slots.compactMap(\.id)
     #expect(panes == ["term.editor", "term.pane.left", "term.pane.right", "term.pane.up", "term.pane.down"])

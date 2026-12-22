@@ -40,7 +40,7 @@ private let keptByTheApp: Set<String> = [
     "aiChatShown",
     "editorMoreTools", "folderSort", "lastMask", "listSort", "monitorSnooze", "panelPaths", "placeLastList", "panelSession", "panelTabIndex", "panelTabs", "recentFilters", "recentServers", "recentTags",
     "runOnServers", "runOnServersCommand", "searchCase", "searchHidden", "searchFrecency", "searchName", "searchRecent", "searchSpotlight",
-    "searchTag", "searchText", "showHidden", "showPerms", "sidebarFolded", "sidebarVisible", "splitSize", "sshTabs", "terminalGroups", "theme", "toolsTableColumns", "toolsTableHeights", "toolsTableSort",
+    "searchTag", "searchText", "showHidden", "showPerms", "sidebarFolded", "sidebarVisible", "splitSize", "sshTabs", "terminalGroups", "terminalTabs", "theme", "toolsTableColumns", "toolsTableHeights", "toolsTableSort",
     "updateChecked", "updateLatest", "updateSkipped",
     "viewerLineNumbers",
 ]

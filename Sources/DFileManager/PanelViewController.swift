@@ -2271,6 +2271,12 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     func closeTab(at i: Int? = nil) {
         let i = i ?? tabIndex
         guard tabs.count > 1, tabs.indices.contains(i) else { return NSSound.beep() }
+        if i == tabIndex { saveTab() }
+        var t = tabs[i]
+        if let r = t.remote { (t.parked, t.remote) = (r, nil) }   // brought back, it connects on ↩ as after a restart
+        if let l = t.list { (t.place, t.list) = (l.source.target, nil) }
+        closed.append((t, i, Date()))
+        closed.removeFirst(max(closed.count - 20, 0))
         guard i != tabIndex else {
             tabs.remove(at: i)
             tabIndex = min(tabIndex, tabs.count - 1)
@@ -2283,6 +2289,19 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         updateTabBar()
         onPathChange?()   // saves the session
         if wasRemote { onSessionsChange?() }
+    }
+
+    /// Tabs closed here, the last one last (Reopen Closed Tab): in memory only.
+    private(set) var closed: [(tab: Tab, at: Int, when: Date)] = []
+
+    /// The tab closed last, back at its place with its cursor and history; a server's not connected till ↩.
+    func reopenClosed() {
+        guard let c = closed.popLast() else { return NSSound.beep() }
+        saveTab()
+        tabIndex = min(c.at, tabs.count)
+        tabs.insert(c.tab, at: tabIndex)
+        loadTab()
+        view.window?.makeFirstResponder(table)
     }
 
     func switchTab(by delta: Int) {
@@ -2337,7 +2356,9 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 MenuAction.item("Copy Path", on: dir != nil) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(dir!, forType: .string)
-                }]
+                },
+                .separator(),
+                MenuAction.item("Reopen Closed Tab", on: !closed.isEmpty) { [weak self] in self?.reopenClosed() }]
     }
 
     private func saveTab() {

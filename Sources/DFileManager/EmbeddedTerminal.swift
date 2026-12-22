@@ -36,6 +36,9 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             return (String(who), title[title.index(after: colon)...].trimmingCharacters(in: .whitespaces))
         }
         var cwd: String?          // the folder its shell last told (OSC 7); SSH: on the server
+        /// A local shell back from a restart and not started yet: the folder it starts in, once its tab is shown
+        /// (`wake`) — a launch doesn't pay for each tab's .zshrc. Till then nothing runs: not busy, takes no line.
+        var waiting: String?
         var entering = false      // a `cd` typed and not seen done (`enter`): busy — a line now would run before it
         /// What happened in it while it wasn't shown (a tab behind another, a pane under a zoom): until it shows again.
         var news: News?
@@ -169,7 +172,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         }
         /// Where its shell is: what it told (OSC 7), else — a local shell — the kernel's word. An SSH tab's `ssh` runs
         /// here, so only what the server's shell told counts.
-        var folder: String? { cwd ?? (host == nil ? shellCwd : nil) }
+        var folder: String? { cwd ?? waiting ?? (host == nil ? shellCwd : nil) }
         /// What its shell says of itself (OSC 0/2), `home` left out, a folder by its name; else its folder.
         private var said: String? {
             guard !title.isEmpty else { return folder.map(EmbeddedTerminal.folderName) }
@@ -207,17 +210,39 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     nonisolated static let maxPanes = 4   // as many as file panels; past that a 13" screen has no room
     private static let minPane: CGFloat = 120
 
-    /// What comes back after a restart: each tab's SSH sessions, disconnected, and its way. Local shells don't.
+    /// A tab as a restart, Reopen Closed Tab and Duplicate Tab bring it back: each pane's place — never what ran there.
+    struct SavedTab: Codable, Equatable {
+        struct Pane: Codable, Equatable {
+            var server: SFTPTarget?   // nil: a shell on this Mac
+            var folder: String?       // as its shell told it; nil: unknown, or home
+        }
+        var vertical: Bool
+        var panes: [Pane]
+        var name: String?
+        @MainActor init(_ g: Group, _ panes: [Tab]) {
+            (vertical, name) = (g.vertical, panes.count == g.panes.count ? g.name : nil)
+            self.panes = panes.map { Pane(server: $0.target, folder: $0.folder) }
+        }
+        init(_ s: SavedGroup) { (vertical, panes) = (s.vertical, s.panes.map { Pane(server: $0) }) }
+    }
+    struct SavedTabs: Codable, Equatable {
+        var tabs: [SavedTab]
+        var shown: Int
+        /// Its SSH sessions, as a Kermo before 2.6 keeps them.
+        var ssh: [SavedGroup] {
+            tabs.compactMap { t in
+                let p = t.panes.compactMap(\.server)
+                return p.isEmpty ? nil : SavedGroup(vertical: t.vertical, panes: p)
+            }
+        }
+    }
+    var savedTabs: SavedTabs { SavedTabs(tabs: groups.map { SavedTab($0, $0.panes) }, shown: index) }
+    /// What 1.4 to 2.5 bring back: each tab's SSH sessions and its way.
     struct SavedGroup: Codable, Equatable {
         var vertical: Bool
         var panes: [SFTPTarget]
     }
-    var saved: [SavedGroup] {
-        groups.compactMap { g in
-            let p = g.panes.compactMap(\.target)
-            return p.isEmpty ? nil : SavedGroup(vertical: g.vertical, panes: p)
-        }
-    }
+    var saved: [SavedGroup] { savedTabs.ssh }
 
     /// "/Users/me/src/a b" → "a b", the home folder → "~", "/" → "/".
     nonisolated static func folderName(_ path: String) -> String { ((path as NSString).abbreviatingWithTildeInPath as NSString).lastPathComponent }
@@ -360,7 +385,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
 
     // MARK: - Showing
 
-    /// ⌃O on a local panel: shows a live local shell (the current one, any other, else a new one in `cwd`) —
+    /// ⌃O on a local panel: shows a live local shell (the current one, any other, else one in `cwd`: `shell(in:)`) —
     /// never an SSH tab, even a restored or disconnected one. Returns the view to focus.
     func show(cwd: String) -> NSView {
         let shells = tabs.filter { $0.kind == .shell && $0.isRunning }
@@ -368,7 +393,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             reveal(t)
             if t.isAtPrompt, t.shellCwd != Self.real(cwd), let line = ShellContext.typedCd(cwd) { t.view.type(line) }
         } else {
-            newShell(cwd: cwd)
+            shell(in: cwd)
         }
         return show()
     }
@@ -432,7 +457,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         } else {
             // Typed ahead: the pty holds it until the shell reads — the first prompt is unknowable (the child is the foreground
             // group from forkpty on, .zshrc still running). A .zshrc that flushes input loses it: a known limit.
-            newShell(cwd: cwd)
+            shell(in: cwd)
             current!.view.type(line + "\r")
         }
         return show()
@@ -450,6 +475,26 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
 
     // MARK: - Tabs
 
+    /// A shell started in `cwd`, shown: a tab back from a restart if there's one not started yet — that folder's, the
+    /// current one, any —, so they don't pile up; else a new tab.
+    func shell(in cwd: String) {
+        let waiting = tabs.filter { $0.waiting != nil }, real = Self.real(cwd)
+        guard let t = waiting.first(where: { Self.real($0.waiting!) == real }) ?? waiting.first(where: { $0 === current }) ?? waiting.first else {
+            newShell(cwd: cwd)
+            return
+        }
+        reveal(t)
+        t.waiting = cwd
+        wake(t)
+        focus()
+    }
+
+    private func wake(_ t: Tab) {
+        guard let dir = t.waiting else { return }
+        t.waiting = nil
+        start(t, cwd: dir)
+    }
+
     @discardableResult
     func newShell(cwd: String) -> NSView { add(Tab(kind: .shell, view: makeView()), cwd: cwd) }
 
@@ -462,16 +507,60 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         return add(tab, cwd: dir)
     }
 
-    /// After a restart: SSH tabs come back disconnected, in their tabs; ↩ / Reconnect connects each.
-    func restore(_ saved: [SavedGroup]) {
-        for s in saved where !s.panes.isEmpty {
-            let g = Group(s.panes.prefix(Self.maxPanes).map { Tab(kind: .ssh($0), view: makeView()) })
-            g.vertical = s.vertical
-            groups.append(g)
-            install(g)
-            g.panes.forEach { ended($0, status: -1) }
+    /// After a restart: SSH sessions come back disconnected, in their tabs — ↩ / Reconnect connects each —, local shells
+    /// not started till their tab is shown.
+    func restore(_ saved: SavedTabs) {
+        for s in saved.tabs where !s.panes.isEmpty {
+            let g = insert(s, at: groups.count)
+            for (t, p) in zip(g.panes, s.panes) {
+                guard t.host != nil else { t.waiting = p.folder ?? NSHomeDirectory(); continue }
+                t.cwd = p.folder
+                ended(t, status: -1)
+            }
         }
-        index = 0
+        index = groups.indices.contains(saved.shown) ? saved.shown : 0
+    }
+    func restore(_ saved: [SavedGroup]) { restore(SavedTabs(tabs: saved.map(SavedTab.init), shown: 0)) }
+
+    /// `s` as a tab at `i`: nothing started.
+    private func insert(_ s: SavedTab, at i: Int) -> Group {
+        let g = Group(s.panes.prefix(Self.maxPanes).map { Tab(kind: $0.server.map { .ssh($0) } ?? .shell, view: makeView()) })
+        (g.vertical, g.name) = (s.vertical, s.name)
+        groups.insert(g, at: min(i, groups.count))
+        install(g)
+        return g
+    }
+
+    /// `s` as the current tab at `i`, a new session in each pane, where it was.
+    private func open(_ s: SavedTab, at i: Int) {
+        let g = insert(s, at: i)
+        index = groups.firstIndex { $0 === g }!
+        for (t, p) in zip(g.panes, s.panes) { start(t, cwd: p.folder) }
+        focus()
+    }
+
+    // MARK: Reopen
+
+    /// Tabs closed here, the last one last (Reopen Closed Tab): in memory only, gone at Quit. Not a shell that ended by
+    /// itself (`exit`).
+    private(set) var closed: [(tab: SavedTab, at: Int, when: Date)] = []
+
+    /// Remembers `panes`, about to be closed, tab by tab — each at its place among the tabs that stay: brought back last
+    /// one first, they stand as they stood.
+    private func remember(_ panes: [Tab]) {
+        var stay = 0
+        for g in groups {
+            let gone = g.panes.filter { p in panes.contains { $0 === p } }
+            if !gone.isEmpty { closed.append((SavedTab(g, gone), stay + (gone.count < g.panes.count ? 1 : 0), Date())) }   // a pane of several: a tab after them
+            if gone.count < g.panes.count { stay += 1 }
+        }
+        closed.removeFirst(max(closed.count - 20, 0))
+    }
+
+    /// The tab closed last, back at its place: new sessions in the same folders. What ran there isn't run again.
+    func reopenClosed() {
+        guard let c = closed.popLast() else { return NSSound.beep() }
+        open(c.tab, at: c.at)
     }
 
     /// Each in a tab of its own (what 1.3 and earlier saved: `sshTabs`).
@@ -730,8 +819,11 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         switch tab.kind {
         case .shell:
             let shell = Self.loginShell
+            var dir = cwd ?? NSHomeDirectory(), there: ObjCBool = false
+            while dir != "/", !(FileManager.default.fileExists(atPath: dir, isDirectory: &there) && there.boolValue) { dir = (dir as NSString).deletingLastPathComponent }
+            if let cwd, dir != cwd { tab.view.say("[\(cwd.listed) is gone: this is \(dir.listed)]\r\n") }
             launch(tab, shell, [], execName: "-" + (shell as NSString).lastPathComponent,   // leading "-" = login shell
-                   cwd: cwd ?? NSHomeDirectory())
+                   cwd: dir)
         case .ssh(let t):
             // New, reconnect, restored: a locked server asks first (ServerLock); learned meanwhile, for production's marks.
             guard ServerLock.needsUnlock(t) else {
@@ -818,6 +910,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
         guard panes.count > 1 else { return panes.first.map { close($0.id) } ?? false }
         let busy = panes.compactMap(\.busyWith)
         let end: @MainActor () -> Void = { [unowned self] in
+            remember(panes)
             for t in panes {
                 if hangUp(t) { closing.append(t) }
                 remove(t)
@@ -848,6 +941,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     func close(_ id: UUID? = nil, confirm: Bool = true) -> Bool {
         guard let tab = id.map({ i in tabs.first { $0.id == i } }) ?? current else { return false }
         let end: @MainActor () -> Void = { [unowned self] in
+            remember([tab])
             if hangUp(tab) { closing.append(tab) }
             remove(tab)
         }
@@ -920,7 +1014,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
     func reconnect(_ id: UUID? = nil) {
         guard let tab = id.map({ i in tabs.first { $0.id == i } }) ?? current, tab.host != nil, tab.exitStatus != nil else { return NSSound.beep() }
         tab.view.say("\r\n")
-        start(tab, cwd: nil)
+        start(tab, cwd: tab.cwd)
         render()
     }
 
@@ -980,6 +1074,7 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             for (j, t) in g.panes.enumerated() { header(t, index: j, focused: j == g.focused, shown: g.panes.count > 1 && g.zoomed == nil) }
         }
         if isShown, let g = group, g.needsEqualSizes { equalize(g) }
+        if isShown { group?.panes.forEach(wake) }   // at the size it has
         onChange?()
     }
 
@@ -1091,19 +1186,17 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
                 MenuAction.item("Duplicate Tab") { [weak self] in self?.duplicate(id) },
                 MenuAction.item("Join with Current Tab", on: joinable.contains { $0 === g }) { [weak self] in
                     if let self, let g = group(id) { join(g) }
-                }]
+                },
+                .separator(),
+                MenuAction.item("Reopen Closed Tab", on: !closed.isEmpty) { [weak self] in self?.reopenClosed() }]
     }
 
     /// Duplicate Tab: its panes again in a tab after it — a new session each, where that one's shell is (as `split`).
     func duplicate(_ id: UUID) {
         guard let i = groups.firstIndex(where: { $0.id == id }) else { return }
-        let old = groups[i], g = Group(old.panes.map { Tab(kind: $0.kind, view: makeView()) })
-        g.vertical = old.vertical
-        groups.insert(g, at: i + 1)
-        index = i + 1
-        install(g)
-        for (t, was) in zip(g.panes, old.panes) { start(t, cwd: was.folder) }
-        focus()
+        var s = SavedTab(groups[i], groups[i].panes)
+        s.name = nil
+        open(s, at: i + 1)
     }
 
     // A header's: the current tab's panes (only its headers show).

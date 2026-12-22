@@ -133,7 +133,7 @@ extension AppDelegate {
                 terminal.newSSH(user, in: dir)
                 say("Waiting for \(name)'s prompt…")
             } else {
-                terminal.newShell(cwd: dir)
+                terminal.shell(in: dir)
             }
             guard let t = terminal.current else { return .notSent("No terminal tab") }
             // Shown before its shell starts reading: a view still in a closed drawer has no size yet, and a shell started

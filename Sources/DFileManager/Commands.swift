@@ -127,6 +127,8 @@ extension AppDelegate {
             else if let w = AppDelegate.windowToClose(key: NSApp.keyWindow, main: app.window) { w.performClose(nil) }
             else if app.terminalActive { app.terminal.close() } else { app.active.closeTab() }
         },
+        // ⇧⌘T in the terminal and in an editor (`terminalBranches`, `editorTitles`); a panel's is Folder Tree.
+        cmd("tab.reopen", "Reopen Closed Tab", [], menu: "View/Tabs", group: 2, aliases: "undo close restore") { $0.reopenClosedTab() },
         cmd("tab.next", "Next Tab", ["ctrl+tab", "cmd+shift+]"], menu: "View/Tabs", group: 2) { app in
             if let h = app.editorKey { h.switchTab(by: 1) } else if app.terminalActive { app.terminal.switchTab(by: 1) } else { app.active.switchTab(by: 1) }
         },

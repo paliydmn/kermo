@@ -345,6 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationWillTerminate(_ notification: Notification) {
         saveSession()   // the cursors, the active panel, the dividers: none of them saves it as it changes
+        saveTerminal()   // the shells' folders: most don't tell a `cd`
         Config.save("frecency.json", frecency)
         tools.monitor.closing()   // the history's last slots
         tunnels.stopAll()   // first: a client connecting now would start a login
@@ -629,6 +630,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     private func saveSession() { session.save(defaults) }
+    /// The terminal's tabs; for a Kermo before 2.6 its SSH ones alone, before 1.4 one a tab.
+    private func saveTerminal() {
+        guard let saved = terminal?.savedTabs else { return }
+        defaults.set(try? JSONEncoder().encode(saved), forKey: "terminalTabs")
+        defaults.set(try? JSONEncoder().encode(saved.ssh), forKey: "terminalGroups")
+        defaults.set(try? JSONEncoder().encode(saved.ssh.flatMap(\.panes)), forKey: "sshTabs")
+    }
 
     /// What a restart brings back.
     var session: Session {
@@ -1477,7 +1485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
     /// Panel commands whose ⌘ keys in the terminal run its marks' commands (its key monitor, their menu items there) —
     /// named so in the menus and the key bar there. The palette runs what it lists.
-    static let terminalBranches = ["go.up": "term.mark.prev", "open.inside": "term.mark.next", "mark.none": "term.output.copy"]
+    static let terminalBranches = ["go.tree": "tab.reopen", "go.up": "term.mark.prev", "open.inside": "term.mark.next", "mark.none": "term.output.copy"]
     /// A mark's command → the panel command whose key it has in the terminal.
     static let terminalBranchKeys = Dictionary(uniqueKeysWithValues: terminalBranches.map { ($1, $0) })
     /// What acts on the terminal's current pane: while it's shown — from «⋯», or the menu, with a panel's keys too.
@@ -1485,7 +1493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
                                             "term.mark.next", "term.zoom"]
     static let terminalCommands = ["view.terminal", "view.terminalFull", "tab.new", "tab.close", "term.split.right", "term.split.down", "term.mark.prev",
                                    "term.mark.next", "term.output.copy", "term.output.chat", "term.output.explain", "term.editor", "term.output.editor",
-                                   "tab.next", "tab.prev", "editor.tab.left", "editor.tab.right", "editor.closeOthers", "editor.closeRight", "ssh.new", "go.connect", "cmdline.insert", "cmdline.insertPaths", "term.bigger", "term.smaller",
+                                   "tab.next", "tab.prev", "tab.reopen", "editor.tab.left", "editor.tab.right", "editor.closeOthers", "editor.closeRight", "ssh.new", "go.connect", "cmdline.insert", "cmdline.insertPaths", "term.bigger", "term.smaller",
                                    "view.sidebar", "ssh.reconnect", "server.disconnect", "term.rename", "term.join", "term.unsplit", "term.pane.left",
                                    "term.pane.right", "term.pane.up", "term.pane.down", "term.resize.left", "term.resize.right", "term.resize.up",
                                    "term.resize.down", "term.zoom", "ai.chat", "ai.add"] + (1...4).map { "panel.focus\($0)" }
@@ -1664,6 +1672,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// The tabs' commands besides `tab.*`: the editor window's, the terminal's or the panel's (`tabRow`) — where the keys go.
     static let rowTabs: Set<String> = ["editor.tab.left", "editor.tab.right", "editor.closeOthers", "editor.closeRight"]
     var tabRow: TabStripHost { terminalActive ? terminal : active }
+
+    /// Reopen Closed Tab: the editor window's, the terminal's or the panel's. Closing the terminal's last tab hid it, the
+    /// keys are in a panel: the terminal's then, unless a panel's tab was closed since.
+    func reopenClosedTab() {
+        if let h = editorKey { return h.reopenClosed() }
+        if terminalActive { return terminal.reopenClosed() }
+        guard !terminal.isShown, let t = terminal.closed.last, t.when > active.closed.last?.when ?? .distantPast else { return active.reopenClosed() }
+        terminal.reopenClosed()
+        window.makeFirstResponder(terminal.show())
+    }
     /// What works only in the editor window: its tabs, hiding it.
     static let editorTabs: Set<String> = ["editor.close", "editor.tabs",
                                           "editor.moveToPane", "editor.cloneToPane", "editor.joinPanes",
@@ -1717,7 +1735,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         for it in menu.allItems where it.action == #selector(menuCommand(_:)) {
             let id = it.representedObject as? String, keys = id.flatMap { byID[$0]?.keys } ?? []
             // Reopen Closed Tab has Folder Tree's ⇧⌘T only: F10 and ⌥0 stay the text's, as before.
-            let key = id == "go.tree" && inEditor("go.tree") ? keys.first { $0.flags.contains(.command) } : keys.first
+            let key = id == "go.tree" && (terminalActive || inEditor("go.tree")) ? keys.first { $0.flags.contains(.command) } : keys.first
             let on = key != nil && !rowKeys.contains(key!) && validateMenuItem(it)
             it.keyEquivalent = on ? key!.menuKey : ""
             it.keyEquivalentModifierMask = on ? key!.flags : []
@@ -1768,15 +1786,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         terminal.onHide = { [unowned self] in hideTerminal() }
         terminal.keyFor = { [unowned self] id in commands.first { $0.id == id }?.keys.first?.display }
         terminal.moreMenu = { [unowned self] in terminalMenu() }
-        // SSH tabs come back after a restart as disconnected placeholders, in their tabs: no connection without a click.
-        if let data = defaults.data(forKey: "terminalGroups"), let saved = try? JSONDecoder().decode([EmbeddedTerminal.SavedGroup].self, from: data) {
+        // SSH tabs come back after a restart as disconnected placeholders, in their tabs: no connection without a click;
+        // local shells start as their tab is shown. An older Kermo ran since (its SSH tabs are others): what it kept.
+        let old = defaults.data(forKey: "terminalGroups").flatMap { try? JSONDecoder().decode([EmbeddedTerminal.SavedGroup].self, from: $0) }
+        if let saved = defaults.data(forKey: "terminalTabs").flatMap({ try? JSONDecoder().decode(EmbeddedTerminal.SavedTabs.self, from: $0) }), saved.ssh == old ?? [] {
             terminal.restore(saved)
+        } else if let old {
+            terminal.restore(old)
         } else if let data = defaults.data(forKey: "sshTabs"), let saved = try? JSONDecoder().decode([SFTPTarget].self, from: data) {
             terminal.restore(saved)   // 1.3's, one session a tab
         }
         terminal.onChange = { [unowned self] in
-            defaults.set(try? JSONEncoder().encode(terminal.saved), forKey: "terminalGroups")
-            defaults.set(try? JSONEncoder().encode(terminal.saved.flatMap(\.panes)), forKey: "sshTabs")   // for a build before 1.4: one a tab
+            saveTerminal()
             refreshSidebar()
             releaseIdleServers()
             updatePrompt()

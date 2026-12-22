@@ -223,3 +223,122 @@ extension ServerLockTests {
     let said = panel.tabBar.arrangedSubviews.map { ($0 as! NSButton).attributedTitle.string.filter { $0 != "\u{FFFC}" }.trimmingCharacters(in: .whitespaces) }
     #expect(Array(said.dropFirst()) == ["nginx · me@dfm-25.invalid", "/ · me@dfm-25.invalid"])
 }
+
+// MARK: - Reopen, and a restart
+
+@MainActor private func empty(_ width: CGFloat = 900) -> EmbeddedTerminal {
+    _ = NSApplication.shared
+    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    let panels = NSView(frame: w.contentView!.bounds)
+    w.contentView!.addSubview(panels)
+    windows.append(w)
+    return EmbeddedTerminal(covering: panels)
+}
+private func folders(_ names: String...) throws -> [String] {
+    let dir = EmbeddedTerminal.real(NSTemporaryDirectory()) + "/dfm-25-" + UUID().uuidString
+    return try names.map { n in
+        try FileManager.default.createDirectory(atPath: "\(dir)/\(n)", withIntermediateDirectories: true)
+        return "\(dir)/\(n)"
+    }
+}
+private typealias Saved = EmbeddedTerminal.SavedTab
+
+@MainActor private func local(_ dirs: [String], ssh: [String] = [], shown: Int = 0) -> EmbeddedTerminal.SavedTabs {
+    let term = empty()
+    term.restore(ssh.map { SFTPTarget(host: $0) })
+    var s = term.savedTabs
+    for d in dirs {
+        var t = Saved(EmbeddedTerminal.SavedGroup(vertical: true, panes: []))
+        t.panes = [.init(server: nil, folder: d)]
+        s.tabs.append(t)
+    }
+    s.shown = shown
+    return s
+}
+
+/// Local tabs back from a restart: nothing runs till a tab shows; ⌃O takes one of them — the panel's folder's first —
+/// instead of adding another; saved again they're the same.
+@MainActor @Test func restoredShellsStartWhenShown() async throws {
+    let d = try folders("a", "b", "c"), term = empty()
+    defer { term.tabs.forEach { $0.view.process?.terminate() } }
+    var saved = local(d, ssh: ["me@x.invalid"], shown: 1)
+    saved.tabs[1].name = "logs"
+    term.restore(saved)
+    #expect(term.savedTabs == saved && term.savedTabs.ssh == [.init(vertical: true, panes: [SFTPTarget(host: "me@x.invalid")])])
+    #expect(term.tabs.allSatisfy { !$0.isRunning && $0.busyWith == nil && !$0.takesText })
+    _ = term.show(cwd: d[2])
+    #expect(term.tabs.count == 4 && term.current === term.tabs[3] && term.tabs.filter(\.isRunning).count == 1, "c's own, the others wait")
+    await until { term.current?.shellCwd == d[2] }
+    #expect(term.current?.shellCwd == d[2])
+    term.tabChosen(term.groups[1].id)
+    await until { term.tabs[1].shellCwd == d[0] }
+    #expect(term.tabs[1].shellCwd == d[0] && term.tabs[2].waiting == d[1], "chosen: in its own folder; b still waits")
+    #expect(term.savedTabs.tabs == saved.tabs, "where they were")
+}
+
+/// ⌃O in another folder: the restored tab starts there. A folder gone meanwhile: the nearest above it, said.
+@MainActor @Test func aRestoredShellGoesToThePanelsFolderOrTheNearestThere() async throws {
+    let d = try folders("a", "b"), term = empty()
+    defer { term.tabs.forEach { $0.view.process?.terminate() } }
+    term.restore(local([d[0], d[0] + "/gone/deeper"]))
+    _ = term.show(cwd: d[1])
+    await until { term.current?.shellCwd == d[1] }
+    #expect(term.tabs.count == 2 && term.current === term.tabs[0] && term.current?.shellCwd == d[1])
+    term.tabChosen(term.groups[1].id)
+    await until { term.current?.shellCwd == d[0] }
+    #expect(term.current?.shellCwd == d[0])
+    #expect(term.current?.view.contents()?.text.contains("is gone") == true)
+}
+
+/// Older Kermos read and write `terminalGroups`: the new state's SSH part is just that, and one written since by an
+/// older Kermo doesn't match it.
+@MainActor @Test func theSavedTabsKeepAnOlderKermosFormat() throws {
+    let s = local(["/tmp"], ssh: ["a@x.invalid", "b@x.invalid"])
+    let old = try JSONDecoder().decode([EmbeddedTerminal.SavedGroup].self, from: JSONEncoder().encode(s.ssh))
+    #expect(old == s.ssh && old.count == 2)
+    #expect(try JSONDecoder().decode(EmbeddedTerminal.SavedTabs.self, from: JSONEncoder().encode(s)) == s)
+    let term = empty()
+    term.restore(Array(old.prefix(1)))
+    #expect(term.saved != s.ssh && term.tabs.map(\.host) == ["a@x.invalid"])
+}
+
+/// Reopen Closed Tab: back at its place with its name, in its folder, a new shell; several closed at once come back as
+/// they stood; a shell that ended by itself doesn't.
+@MainActor @Test func reopenAClosedTerminalTab() async throws {
+    let d = try folders("a", "b", "c", "d"), term = empty()
+    defer { term.tabs.forEach { $0.view.process?.terminate() } }
+    term.restore(local(d))
+    term.groups[1].name = "logs"
+    _ = term.show()
+    func at() -> [String] { term.savedTabs.tabs.map { ($0.panes[0].folder! as NSString).lastPathComponent } }
+    term.closeTabs(Array(term.tabIDs[1...2]))
+    #expect(at() == ["a", "d"])
+    term.reopenClosed()
+    term.reopenClosed()
+    await until { term.current?.shellCwd == d[1] }
+    #expect(term.current?.shellCwd == d[1] && term.groups[1].name == "logs" && term.current?.command == nil)
+    await until { at() == ["a", "b", "c", "d"] }
+    #expect(at() == ["a", "b", "c", "d"] && term.closed.isEmpty)
+    await until { term.current?.isAtPrompt == true }
+    term.current?.view.type("exit\r")
+    await until { term.groups.count == 3 }
+    #expect(term.groups.count == 3 && term.closed.isEmpty, "`exit` isn't a close")
+}
+
+/// A panel's closed tab comes back at its place with its cursor; a server's not connected.
+@MainActor @Test func reopenAClosedPanelTab() async throws {
+    let d = try folders("a", "b"), t = SFTPTarget(host: "me@dfm-25.invalid")
+    let panel = PanelViewController(session: [Session.Tab(path: d[0]), Session.Tab(path: d[0], server: t, dir: "/srv"), Session.Tab(path: d[1])], index: 2, showHidden: false)
+    panel.loadViewIfNeeded()
+    defer { panel.shutdown() }
+    panel.closeTab(at: 1)
+    panel.closeTab()
+    await until { panel.path == d[0] }
+    #expect(panel.sessionTabs.map(\.path) == [d[0]])
+    panel.reopenClosed()
+    await until { panel.path == d[1] }
+    #expect(panel.path == d[1] && panel.tabIndex == 1)
+    panel.reopenClosed()
+    #expect(panel.tabIndex == 1 && panel.parked?.dir == "/srv" && panel.remote == nil && panel.closed.isEmpty)
+    #expect(panel.sessionTabs.map(\.dir) == [nil, "/srv", nil])
+}
