@@ -7,6 +7,7 @@ let testSlowness: Double = {
     return Double(ProcessInfo.processInfo.environment["DFM_TEST_SLOW"] ?? "") ?? 1
 }()
 
+/// From the run's first `until` on.
 private let steadyTestProcess: Void = {
     // A window's opening animation waits for the screen: with the display off each window kept a thread of the shared 64
     // for good, and then nothing was read in the background any more.
