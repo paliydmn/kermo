@@ -139,16 +139,19 @@ extension Tunnel {
     /// saved password, askpass — `env`), then `ssh -W` riding it. A refusal is read from the master's log, from where it
     /// ended when the child started. `server`: as the sidebar names it, for the reasons.
     /// The tunnel's logins go one at a time: when one fails (a wrong password, the dialog cancelled), the connections that
-    /// came while it was under way fail with it — a client opening several at once doesn't get the dialog again for each.
+    /// came while it was under way fail with it — a client opening several at once doesn't get the dialog again for each —
+    /// and so do those of the next 30 s: a database client tries again every few seconds (D-043). Turning the tunnel on
+    /// is a new child, so a new gate: it asks at once.
     public func child(on t: SFTPTarget, env: [String: String], server: String) -> @Sendable (CancelFlag) throws -> TunnelListener.Child {
         let tunnel = self, gate = LoginGate()
         return { cancel in
-            try gate.pass(since: Date()) {
-                do { try SFTP.startMaster(t, env: env, cancel: cancel) } catch let e as SFTPError {
-                    // A changed host key is said already, in plain words: its first line (the fingerprint is in the panel's alert).
-                    let hostKey = e.hostKey != nil ? e.message.split(whereSeparator: \.isNewline).first.map(String.init) : nil
-                    throw Problem(message: hostKey ?? tunnel.failure(e.message, server: server) ?? e.message)
-                }
+            do {
+                try gate.pass(since: Date(), up: { SFTP.isConnected(t) }) { try SFTP.startMaster(t, env: env, cancel: cancel) }
+            } catch let e as SFTPError {
+                // A changed host key is said already, in plain words: its first line (the fingerprint is in the panel's alert).
+                let hostKey = e.hostKey != nil ? e.message.split(whereSeparator: \.isNewline).first.map(String.init) : nil
+                throw Problem(message: hostKey ?? (tunnel.failure(e.message, server: server) ?? e.message)
+                              + (LoginGate.refused(e) ? " — not asked again for \(Int(LoginGate.quiet)) s; turn the tunnel off and on to try now" : ""))
             }
             let log = SFTP.masterLog(t)
             let from = (try? FileManager.default.attributesOfItem(atPath: log)[.size] as? UInt64) ?? 0
@@ -171,11 +174,17 @@ extension Tunnel {
 final class LoginGate: @unchecked Sendable {
     private let lock = NSLock()   // held through a login
     private var failed: (at: Date, error: Error)?
+    static let quiet: TimeInterval = 30
 
-    /// `login`, unless one that failed ended after `came` (this connection waited for it): its error then.
-    func pass(since came: Date, _ login: () throws -> Void) throws {
+    /// The server or the user said no (a wrong password, the dialog's Cancel): trying again would ask again. Not a
+    /// network that's down, nor a changed host key (nothing asks about that).
+    static func refused(_ e: Error) -> Bool { (e as? SFTPError).map { $0.hostKey == nil && SFTP.wouldAsk($0.message) } == true }
+
+    /// `login`, unless one that failed ended after `came` (this connection waited for it), or was refused less than 30 s
+    /// before: its error then. `up`: connected meanwhile, by a panel say — nothing to ask.
+    func pass(since came: Date, up: () -> Bool = { false }, _ login: () throws -> Void) throws {
         try lock.withLock {
-            if let f = failed, f.at > came { throw f.error }
+            if let f = failed, f.at > came || Self.refused(f.error) && came.timeIntervalSince(f.at) < Self.quiet && !up() { throw f.error }
             do { try login() } catch {
                 failed = (Date(), error)
                 throw error

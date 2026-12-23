@@ -86,6 +86,8 @@ final class ToolListSource: ListSource {
         var header: String?
         var vars: [String: String]?
         var version: String??
+        /// The header or the version wanted a sudo password and got none.
+        var noPassword = false
         /// The row `key` names now, as read (`verify`).
         func current(_ key: String) -> ToolRecord? { rows.first { $0.key == key }?.record }
     }
@@ -136,15 +138,20 @@ final class ToolListSource: ListSource {
             let extra = header ? [heading, versionKnown ? nil : p.version.map { ToolRun(command: .one($0.command)) }] : []
             var said = extra.map { _ in String?.none }, heard: TimeInterval?
             func first(_ text: String) -> String? { text.split(whereSeparator: \.isNewline).first.map { String($0.prefix(200)) } }
+            var noPassword = false   // once is enough: the version doesn't ask again after the header's Cancel
             func one(_ run: ToolRun) -> String? {
-                guard let r = try? ToolRunner.exec(run, of: tool, scope, on: target, timeout: run.timeout ?? 10, env: env, cancel: cancel).ran,
-                      r.stopped == nil, run.succeeded(r.status) else { return nil }
+                guard !noPassword else { return nil }
+                let ran: ToolExec.Ran?
+                do { ran = try ToolRunner.exec(run, of: tool, scope, on: target, timeout: run.timeout ?? 10, env: env, cancel: cancel).ran } catch {
+                    (ran, noPassword) = (nil, error is ToolExec.NoPassword)
+                }
+                guard let r = ran, r.stopped == nil, run.succeeded(r.status) else { return nil }
                 heard = heard ?? r.skew   // the server's clock, for a list of files (no run of its own)
                 return first(r.text)
             }
             guard let list, rows else {   // a launcher: its actions are its rows
                 for (i, run) in extra.enumerated() { said[i] = run.flatMap(one) }
-                return note(Read(rows: [], total: 0, vars: vars), said: said, total: 0, skew: nil)
+                return note(Read(rows: [], total: 0, vars: vars, noPassword: noPassword), said: said, total: 0, skew: nil)
             }
             let records: ToolRecords, output: String, skew: TimeInterval?
             if list.run.files != nil {   // its files over SFTP; what goes above them as commands

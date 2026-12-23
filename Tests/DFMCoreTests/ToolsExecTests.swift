@@ -123,6 +123,20 @@ extension SudoPasswordTests {
         try Self.answering(none) {
             #expect(throws: ToolExec.NoPassword.self) { try ToolExec.run(make, on: .local(), timeout: 30, cancel: CancelFlag()) { setsid + $0.command } }
         }
+        // D-165 (11): a run that may not ask (a page being drawn) gives the password Kermo has, once — and asks for none.
+        nonisolated(unsafe) var kept: String?
+        SFTP.sudoPasswordKept = { _ in kept }
+        defer { SFTP.sudoPasswordKept = nil }
+        let unasked = Answers([nil]), env = [SFTP.keptSudo: "1"]
+        try Self.answering(unasked) {
+            for wrong in [nil, "wrong-one"] {
+                kept = wrong
+                #expect(throws: ToolExec.NoPassword.self) { try ToolExec.run(make, on: .local(), timeout: 30, cancel: CancelFlag(), env: env) { setsid + $0.command } }
+            }
+            kept = "kermo-test-pw"
+            let r = try ToolExec.run(make, on: .local(), timeout: 30, cancel: CancelFlag(), env: env) { setsid + $0.command }
+            #expect(r.text == "as-root\n" && unasked.wrong.isEmpty)
+        }
         let thrice = Answers(["a", "b", "c"])
         try Self.answering(thrice) {
             do {

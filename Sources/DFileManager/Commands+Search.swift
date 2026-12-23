@@ -67,6 +67,11 @@ extension AppDelegate {
         runSearch(q)
     }
 
+    /// Only a root panel's SFTP is root's (D-028): what the login can't see there isn't in the list.
+    nonisolated static func searchNote(_ note: String?, root: Bool) -> String? {
+        root ? [note, "Searched as you, not root"].compactMap { $0 }.joined(separator: " — ") : note
+    }
+
     private func runSearch(_ q: SearchQuery) {
         let panel = active
         if let t = panel.remote?.target, ServerLock.needsUnlock(t) {   // unlocked, it no longer needs it: runs below
@@ -100,6 +105,7 @@ extension AppDelegate {
                 let skipped = FileSearch.run(q, isCancelled: { flag.isCancelled }, onMatch: add)
                 if skipped > 0 { note = "\(skipped) file\(skipped == 1 ? "" : "s") not downloaded (iCloud / Dropbox): not searched" }
             }
+            note = Self.searchNote(note, root: server?.sudo == true)
             flush()
             DispatchQueue.main.async { [note, failed] in MainActor.assumeIsolated { panel.finishSearch(flag, note: note, error: failed) } }
         }

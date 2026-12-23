@@ -183,6 +183,12 @@ public enum SFTP {
         if !why.isEmpty { throw loginFailure(why, t) { sshG(t) } }   // else the session's ssh tries and says why
     }
 
+    /// A login that failed so would ask if tried again (or fail2ban would count it): refused, not unreachable.
+    /// ponytail: told apart by ssh's words; a server that refuses a key for another reason counts too.
+    public static func wouldAsk(_ why: String) -> Bool {
+        ["Permission denied", "Host key verification failed", "host key has changed", "passphrase", "Authentication", "authentication failures"].contains(where: why.contains)
+    }
+
     /// A failed login as ssh's log has it: a changed host key in plain words (and what to remove), else ssh's words.
     /// The log holds the server's banner too, which could imitate ssh's warning about another host: the change counts
     /// only for `t`'s own name in one of the files ssh reads for it (`ssh -G`).
@@ -298,6 +304,11 @@ public enum SFTP {
     nonisolated(unsafe) public static var sudoPasswordTaken: (@Sendable (SFTPTarget, String) -> Void)?
     /// In a session's env: it may ask nothing — no sudo password, saved or not (watching's).
     public static let quiet = "DFM_QUIET"
+    /// In a tool run's env: a sudo password Kermo has (`sudoPasswordKept`) may be given, none asked for — what runs because
+    /// a page is drawn. One refused stays where it's kept: the next run that may ask deals with it.
+    public static let keptSudo = "DFM_KEPT_SUDO"
+    /// The sudo password kept or saved for a server; never asks. Set once at launch.
+    nonisolated(unsafe) public static var sudoPasswordKept: (@Sendable (SFTPTarget) -> String?)?
 
     /// Runs `login` with the target's saved password waiting for the askpass script in a FIFO ($DFM_ASKPASS_FIFO):
     /// not an environment variable (those show in `ps eww`), not a file. Read once, then gone, so a wrong password's

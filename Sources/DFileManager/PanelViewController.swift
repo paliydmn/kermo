@@ -265,7 +265,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     /// A server being connected to (first listing still running), for the sidebar.
     private(set) var connecting: SFTPTarget? { didSet { if connecting != oldValue { onSessionsChange?() } } }
     var onSessionsChange: (() -> Void)?
-    var onRemoteResult: ((SFTPTarget, String?) -> Void)?   // a listing came back: nil, or the error
+    var onRemoteResult: ((SFTPTarget, String?) -> Void)?   // a listing came back: nil, or what's wrong with the server
+    var onAddress: ((String) -> Void)?   // Go to Path with a server's address
     /// The folder's `git status`: the column, the branch in the status line, the sidebar's Git section.
     private(set) var git: GitStatus?
     var onGitChange: (() -> Void)?
@@ -1616,7 +1617,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 onFailure?(error)
             case .failure(let error):
                 if error is CancellationError { flash("Stopped connecting to \(target.host)") }
-                else { onRemoteResult?(target, error.localizedDescription) }
+                else { onRemoteResult?(target, (error as? SFTPError)?.code != nil ? nil : error.localizedDescription) }   // it answered: the path is wrong, not the server
                 if let onFailure { return onFailure(error) }
                 if !(error is CancellationError) { NSSound.beep(); flash("\(target.host): \(error.localizedDescription)", error: true) }
             }
@@ -2942,6 +2943,10 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     private func pathKey(_ id: String, _ textView: NSTextView) {
         switch id {
+        case "path.go" where Self.isAddress(textView.string):   // another place altogether: as Connect takes it (D-248)
+            let address = textView.string
+            view.window?.makeFirstResponder(table)
+            onAddress?(address)
         case "path.go" where remote != nil:   // a path on the server
             let r = remote!, typed = textView.string
             let dir = ((typed.hasPrefix("/") ? typed : (r.dir as NSString).appendingPathComponent(typed)) as NSString).standardizingPath
@@ -2967,6 +2972,12 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         case "path.complete": complete(textView)
         default: break
         }
+    }
+
+    /// An address with its scheme. Without one it's a path: `web:/etc` and `host` are folder names too.
+    static func isAddress(_ s: String) -> Bool {
+        let s = s.trimmingCharacters(in: .whitespaces).lowercased()
+        return ["sftp://", "ssh://", "smb://", "nfs://", "afp://"].contains(where: s.hasPrefix)
     }
 
     private func resolve(_ input: String) -> String {

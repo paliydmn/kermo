@@ -216,6 +216,16 @@ enum SudoPasswords {
 
     static func key(_ t: SFTPTarget) -> String { "\(t.host):\(t.port ?? 22)" }   // ServerRow.key
 
+    /// The one kept for `t`: memory, then Keychain. Never asks.
+    static func known(_ t: SFTPTarget) -> String? {
+        let key = key(t)
+        return lock.withLock {
+            guard let k = kept[key], Date().timeIntervalSince(k.used) < grace else { return nil }
+            kept[key]?.used = Date()
+            return k.password
+        } ?? SSHPasswords.get(t, sudo: true)
+    }
+
     /// The one kept for `t` (memory, then Keychain), else asked for (waits for the dialog). `wrong`: the one given before
     /// goes first, from the Keychain too.
     static func password(_ t: SFTPTarget, wrong: Bool) -> String? {
@@ -223,11 +233,7 @@ enum SudoPasswords {
         if wrong {
             forget(key)
             SSHPasswords.set(nil, for: t, sudo: true)
-        } else if let p = lock.withLock({ () -> String? in
-            guard let k = kept[key], Date().timeIntervalSince(k.used) < grace else { return nil }
-            kept[key]?.used = Date()
-            return k.password
-        }) ?? SSHPasswords.get(t, sudo: true) { return p }
+        } else if let p = known(t) { return p }
         let answered = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var answer: (password: String, save: Bool)?
         Task { @MainActor in

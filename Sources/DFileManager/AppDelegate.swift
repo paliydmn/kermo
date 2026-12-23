@@ -112,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         SFTP.password = { SSHPasswords.get($0) }
         SFTP.hasPassword = { SSHPasswords.has($0) }
         SFTP.sudoPassword = { SudoPasswords.password($0, wrong: $1) }
+        SFTP.sudoPasswordKept = { SudoPasswords.known($0) }
         SFTP.sudoPasswordTaken = { SudoPasswords.taken($0, $1) }
         PanelViewController.toolsItem = { [unowned self] in toolsItem(for: $0) }
         PanelViewController.runItems = { [unowned self] in runItems($1, in: $0) }
@@ -696,6 +697,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         panel.onGone = { [unowned self] in forgetGone([$0]) }
         panel.onGitChange = { [unowned self, unowned panel] in if panel === active { updateGitRow() } }
+        panel.onAddress = { [unowned self, unowned panel] in connect($0, panel: panel) }
         panel.onRemoteResult = { [unowned self] target, error in
             guard sftpErrors[ServerRow.key(target)] != error else { return }
             sftpErrors[ServerRow.key(target)] = error

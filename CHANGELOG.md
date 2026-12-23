@@ -30,6 +30,11 @@ Release:
 
 ### Fixed
 - Tools: a watched server whose host key has changed, or that refuses because too many keys were offered, says **needs login** instead of being tried again and again. → [Tools](docs/tools.md)
+- A tunnel whose password question was cancelled, or got a wrong password, doesn't ask again for 30 seconds: a database client that keeps retrying no longer brings it back every few seconds. → [Tunnels](docs/tunnels.md)
+- Opening a server's page in the Tools window no longer brings up a sudo password question by itself: a button there says the password is needed.
+- A root panel says that a search, and an archive that failed, ran as you and not as root. → [Root panel](docs/root-panel.md#what-runs-as-root)
+- A path that isn't there no longer marks its server with a red ◆.
+- In ⇧⌘P and the other lists ↩, the arrows and typing work after a click on a row; ⌘G works in the terminal's find field.
 
 ## [2.5.1] - 2026-12-16
 

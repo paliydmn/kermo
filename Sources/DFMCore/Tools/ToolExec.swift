@@ -120,7 +120,7 @@ public enum ToolExec {
             var wrong = false, said = ""
             for _ in 0..<3 {
                 if cancel.isCancelled { throw CancellationError() }
-                guard let password = SFTP.sudoPassword?(t, wrong) else { throw NoPassword() }
+                guard let password = env[SFTP.keptSudo] == nil ? SFTP.sudoPassword?(t, wrong) : wrong ? nil : SFTP.sudoPasswordKept?(t) else { throw NoPassword() }
                 guard !password.contains(where: \.isNewline) else { wrong = true; continue }   // sudo reads one line
                 var r = try once(p, on: t, password: password, timeout: timeout, cancel: cancel, env: env, command: command)
                 r.password = password
