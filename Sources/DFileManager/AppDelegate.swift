@@ -1514,8 +1514,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if terminal.isShown, !terminalActive, let v = terminal.current?.view { window.makeFirstResponder(v); return }
         if terminal.isShown {
             // The active panel follows the shell's folder; the others reload for what ⌘E ↩ or the shell did to theirs (sizes,
-            // mtimes; the watchers saw the names). Not both on one panel: a reload right after navigate(to:) supersedes it
-            // (`loadGen`), and the panel would stay where it was.
+            // mtimes; the watchers saw the names).
             let cwd = terminal.hide(NSApp.currentEvent)
             for p in panels {
                 if p === active, let to = EmbeddedTerminal.follow(cwd, from: p.path) { p.navigate(to: to) } else { p.reload() }

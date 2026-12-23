@@ -227,13 +227,15 @@ public final class TunnelListener: @unchecked Sendable {
     /// Connections open now, those still logging in too.
     public var connections: Int { lock.withLock { count } }
 
-    /// Fails at once when the port is taken: someone listens on it on the loopback, or on every address — with
+    /// Fails when the port is taken (and still is 0.1 s later): someone listens on it on the loopback, or on every address — with
     /// SO_REUSEADDR (without it a port stays taken ~30 s after its connections close) a bind to the loopback alone would
     /// quietly take localhost:`port` over from them. Port 0: any free one (tests).
     public init(port: Int, child: @escaping @Sendable (CancelFlag) throws -> Child, onEvent: @escaping @Sendable (Event) -> Void) throws {
         func taken(_ e: Int32) -> Tunnel.Problem {
             Tunnel.Problem(message: e == EADDRINUSE ? "Port \(port) is in use on this Mac" : "Can't listen on port \(port): \(String(cString: strerror(e)))")
         }
+        // A shell being started holds a port just closed for a moment (till its exec): not "in use" for that.
+        for _ in 0..<5 where !Self.isFree(port) { usleep(20_000) }
         for (family, host) in [(AF_INET, "0.0.0.0"), (AF_INET6, "::")] {   // IPv4's wildcard: a dual-stack [::] too
             let probe = Self.bound(family, host, port)
             guard probe.fd >= 0 else { throw taken(probe.error) }

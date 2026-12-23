@@ -178,3 +178,15 @@ private let twoVolumes = FileJob.lstat(elsewhere)?.st_dev != FileJob.lstat((NSTe
     for after in [0.0, 5, 6] { fails(net, down, after: after, logins: &m) }
     #expect(m == 3 && !LoginGate.refused(CancellationError()))
 }
+
+/// A port just closed that a program being started still holds for a moment (between its fork and its exec) isn't "in use";
+/// one that stays taken is.
+@Test func aPortHeldForAMomentIsWaitedFor() throws {
+    let holder = try TunnelListener(port: 0, child: { _ in .init(executable: "/bin/cat") }, onEvent: { _ in })
+    let port = holder.port
+    #expect(throws: Tunnel.Problem.self) { try TunnelListener(port: port, child: { _ in .init(executable: "/bin/cat") }, onEvent: { _ in }) }
+    Thread.detachNewThread { usleep(30_000); holder.stop() }
+    let again = try TunnelListener(port: port, child: { _ in .init(executable: "/bin/cat") }, onEvent: { _ in })
+    #expect(again.port == port)
+    again.stop()
+}

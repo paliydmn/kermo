@@ -224,7 +224,7 @@ extension AppDelegate {
             on: { $0.permsShown }) {
             $0.togglePerms()
         },
-        cmd("view.refresh", "Refresh", ["cmd+r"], menu: "View", group: 5) { $0.active.reload() },
+        cmd("view.refresh", "Refresh", ["cmd+r"], menu: "View", group: 5) { $0.active.reload(asked: true) },
         cmd("view.theme", "Theme…", [], menu: "View", group: 4, aliases: "colors dark midnight commander solarized") { $0.showThemes() },
         cmd("view.filter", "Quick Filter", ["/"], menu: "View", group: 3, short: "Filter", aliases: "filter glob regex") { $0.active.beginFilter() },
         cmd("view.filterPresets", "Filter Presets…", ["cmd+/"], menu: "View", group: 3, aliases: "filter glob") { app in
