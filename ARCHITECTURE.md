@@ -11,7 +11,7 @@ Kermo is one process, one main window, no helper daemons and no sandbox. It is a
 | Target | What it is | May import |
 |---|---|---|
 | `DFMCore` | Everything that can be decided or done without a window: file jobs, the SFTP client, sync plans, parsers, the Tools engine, the AI loop and its rules. About 17k lines. | Foundation, Darwin, CryptoKit, Security, DiskArbitration, `CArchive`. **Never AppKit or SwiftUI.** |
-| `DFileManager` | The app: AppKit windows, panels, the command registry, sheets, the editor, the terminal. About 43k lines. Ships as `Kermo.app`. | `DFMCore`, AppKit, SwiftTerm, a little SwiftUI and Charts. |
+| `DFileManager` | The app: AppKit windows, panels, the command registry, sheets, the editor, the terminal. About 43k lines. Ships as `Kermo.app`. | `DFMCore`, AppKit, SwiftTerm, a little SwiftUI and Charts; the system's Network and dnssd (Connect's computers nearby). |
 
 Beside them: `CArchive` (a module map over the system's libarchive), `bench` and `tools-lint` (two small command-line programs over `DFMCore`), and two test targets, one per code target.
 

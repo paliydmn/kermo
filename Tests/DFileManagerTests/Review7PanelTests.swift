@@ -239,3 +239,132 @@ extension ServerLockTests {
     #expect(first != nil && view.getSelection() != first, "\(String(describing: first))")
     #expect(!term.handleKey(key([.command, .shift])))
 }
+
+// MARK: - Nearby (Connect…), Share…
+
+@Test func anAnnouncedAddressIsOnlyAPlainLocalOne() {
+    func address(_ host: String, _ port: Int = 22, mount: Bool = false) -> String? { NearbyFind(name: "x", host: host, port: port, mount: mount).address }
+    #expect(address("mint.local") == "mint.local" && address("mint.local", 2222) == "ssh://mint.local:2222")
+    #expect(address("nas.local", 445, mount: true) == "smb://nas.local" && address("nas.local", 4450, mount: true) == "smb://nas.local:4450")
+    for h in ["-oProxyCommand=x.local", "-v.local", "root@web.local", "a b.local", "a/b.local", "a:b.local", "a\n.local", "\u{202E}x.local", "web.example.com", "local", ""] {
+        #expect(address(h) == nil && address(h, 445, mount: true) == nil, "\(h)")
+    }
+    for p in [0, -1, 65536] { #expect(address("mint.local", p) == nil) }
+}
+
+extension ServerLockTests {
+    /// Nothing is looked for till the row asks; then the finds come under the saved servers with what's typed and
+    /// highlighted left alone, a saved server isn't listed twice, and the search ends with the list.
+    @Test func connectFindsComputersNearbyOnceAsked() async throws {
+        let d = UserDefaults.standard, was = (d.object(forKey: "findNearby"), d.object(forKey: "recentServers"), Nearby.browse)
+        d.removeObject(forKey: "findNearby")
+        d.set(["me@recent.local", "smb://seen.local"], forKey: "recentServers")
+        var running = 0, mounts: [Bool] = []
+        var got: (@MainActor (Nearby.Event) -> Void)?
+        Nearby.browse = { m, g in
+            running += 1
+            mounts.append(m)
+            got = g
+            return { running -= 1 }
+        }
+        let app = AppDelegate()
+        app.window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: true)
+        defer {
+            Picker.dismiss(); app.window = nil; app.savedServers = []
+            d.set(was.0, forKey: "findNearby"); d.set(was.1, forKey: "recentServers"); Nearby.browse = was.2
+        }
+        var web = SavedServer(address: "me@web.local")!, byIP = SavedServer(address: "root@192.0.2.7")!
+        (web.name, byIP.name, byIP.prod) = ("web", "prod", true)
+        app.savedServers = [web, byIP]
+        func find(_ name: String, _ host: String, _ port: Int = 22, mount: Bool = false, ip: String = "192.0.2.50") { got?(.found(NearbyFind(name: name, host: host, port: port, mount: mount, ip: ip))) }
+        func nearby() -> [String] { (Picker.current?.rows ?? []).filter { $0.group == "Nearby" }.map(\.title) }
+
+        app.showConnect()
+        var p = try #require(Picker.current)
+        #expect(nearby() == ["Find Computers Nearby…"] && p.rows.last?.title == "Find Computers Nearby…" && running == 0)
+        #expect(Set(p.rows.map(\.id)).count == p.rows.count && !p.rows.contains { $0.id.isEmpty }, "each row is found again by its id")
+        p.rows.last?.run()
+        #expect(running == 1 && mounts == [true] && d.bool(forKey: "findNearby"))
+        await until { p.isHolding }
+        #expect(p.isHolding, "macOS's question doesn't close the list")
+        #expect(nearby() == ["Looking for computers nearby…"] && p.rows.last?.busy == true)
+
+        let table = try #require(views(p.panel.contentView!, PickerTable.self).first)
+        table.selectRowIndexes([1], byExtendingSelection: false)
+        #expect(p.highlighted?.title == "web")
+        find("zed", "zed.local")
+        find("mint\u{202E}\n", "mint.local")
+        find("mint again", "mint.local", ip: "2001:db8::1")   // SFTP besides SSH
+        find("box", "mint.local", 2222)
+        find("Files", "nas.local", 445, mount: true)
+        find("web", "web.local")
+        find("recent", "RECENT.local")
+        find("seen", "seen.local", 445, mount: true)
+        find("not prod", "innocent.local", ip: "192.0.2.7")
+        find("bad", "-oProxyCommand=x.local")
+        #expect(nearby() == ["box", "Files", "mint⟨U+202E⟩␤", "zed", "Looking for computers nearby…"], "\(nearby())")
+        #expect(p.highlighted?.title == "web" && p.groups == ["Nearby"])
+        #expect(p.rows.first { $0.title == "Files" }?.verb == "Mount" && p.rows.first { $0.title == "zed" }?.detail == "SFTP")
+        #expect(p.rows.filter { $0.group == "Nearby" }.allSatisfy { $0.badges.isEmpty }, "never PROD by its name")
+
+        // Typed: the saved server first, a stranger with a better name after it, under the header.
+        p.field.stringValue = "web"
+        p.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        find("web", "web-1.local")
+        #expect(p.field.stringValue == "web" && p.highlighted?.id == "typed" && p.groups == ["Nearby"])
+        #expect(p.rows.map(\.title).last == "web" && p.rows.last?.group == "Nearby" && p.rows.dropLast().contains { $0.title == "web" })
+        Picker.dismiss()
+        #expect(running == 0)
+        await until { !p.isHolding }
+        #expect(!p.isHolding)
+
+        // Asked once: from then on it looks by itself, says nothing when nobody's there; ⌘K looks for no shares.
+        app.showConnect(ssh: true)
+        p = try #require(Picker.current)
+        #expect(running == 1 && mounts == [true, false] && nearby().isEmpty && p.groups.isEmpty)
+        got?(.failed(-65570))
+        #expect(nearby() == ["Local Network is off for Kermo"] && running == 0 && p.rows.last?.verb == "Open Settings")
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)   // allowed meanwhile
+        #expect(running == 1 && nearby().isEmpty)
+        got?(.failed(-65537))
+        #expect(p.rows.last?.verb == "Try Again")
+        for i in 0..<150 { find("h\(i)", "h\(i).local") }
+        #expect(nearby().count <= 101, "a flood stays small")
+        Picker.dismiss()
+        #expect(running == 0)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        #expect(running == 0, "a closed list looks for nothing")
+    }
+
+    /// Share…: the marked files, or the cursor's, to macOS's own list; none on a server.
+    @Test func shareHandsOverTheMarkedFiles() async throws {
+        let (app, a, _, done) = try toolsApp()
+        let was = PanelViewController.showShare, d = try folder()
+        defer { PanelViewController.showShare = was; done(); try? FileManager.default.removeItem(atPath: d) }
+        for n in ["a.txt", "b.txt"] { try Data("x".utf8).write(to: URL(fileURLWithPath: d + "/" + n)) }
+        var shared: [[String]] = []
+        PanelViewController.showShare = { urls, _, _ in shared.append(urls.map(\.lastPathComponent)) }
+        a.navigate(to: d)
+        await until { a.listedItems.count == 2 }
+        a.moveCursor(toName: "b.txt")
+        app.run("file.share")
+        #expect(shared == [["b.txt"]])
+        a.markAll()
+        app.run("file.share")
+        #expect(shared.last.map(Set.init) == ["a.txt", "b.txt"])
+        func item() -> NSMenuItem? {
+            let m = NSMenu()
+            a.fillMenu(m, row: a.table.selectedRow)
+            return m.items.first { $0.title == "Share…" }
+        }
+        #expect(item()?.action != nil)
+        a.loadRemote(.local(), dir: d, select: nil)
+        await until { a.remote != nil && a.listedItems.count == 2 }
+        app.run("file.share")
+        a.share()
+        #expect(shared.count == 2 && a.targetURLs.isEmpty, "nothing of this Mac's behind a server's panel")
+        a.moveCursor(toName: "a.txt")
+        #expect(item() != nil && item()?.action == nil, "greyed")
+        #expect(!AppDelegate.runsInList("file.share"))
+    }
+}

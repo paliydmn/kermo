@@ -6,7 +6,6 @@ extension AppDelegate {
 
     /// ⌃⌘K: SFTP (or a smb/nfs mount) in the active panel; `ssh` (⌘K): an SSH tab in the terminal.
     func showConnect(ssh: Bool = false) {
-        Task { await ServerLock.learn(again: true) }   // ~/.ssh/config may have changed
         let kind: ServerSession.Kind = ssh ? .ssh : .sftp
         let label = ssh ? "SSH" : "SFTP"
         func key(_ address: String) -> String? {
@@ -20,26 +19,42 @@ extension AppDelegate {
             return listed.insert(k).inserted
         }
         let go: @MainActor (String) -> Void = { [unowned self] in ssh ? openSSH($0) : connect($0) }
-        let items = [Picker.Item(title: "New Server…", subtitle: "user, port, key, password, lock", badges: [Symbol.add.image("New")], verb: "New Server") { [unowned self] in
+        let items = [Picker.Item(title: "New Server…", subtitle: "user, port, key, password, lock", badges: [Symbol.add.image("New")], verb: "New Server", id: "new") { [unowned self] in
                 editServer(SavedServer(), title: "New Server", connect: kind)
             }]
             + savedServers.map { s in
                 Picker.Item(title: s.title, subtitle: ServerRow.address(s.target), badges: s.chips.map(\.image), detail: label,
                             actions: [.init(key: Shortcut("cmd+e")!, label: "Edit") { [unowned self] in editServer(s, title: "Edit Server") }],
-                            verb: "Connect") { [unowned self] in
+                            verb: "Connect", id: "saved " + s.id.uuidString) { [unowned self] in
                     openServer(ServerRow(target: s.target, saved: s, title: s.title), kind)
                 }
             }
             + hosts.map { h in
                 let detail = (h.user.map { "\($0)@" } ?? "") + (h.hostName ?? h.alias) + (h.port.map { ":\($0)" } ?? "")
-                return Picker.Item(title: h.alias, subtitle: "~/.ssh/config · " + detail, detail: label, verb: "Connect") { go(h.alias) }
+                return Picker.Item(title: h.alias, subtitle: "~/.ssh/config · " + detail, detail: label, verb: "Connect", id: "host " + h.alias) { go(h.alias) }
             }
-            + recents.map { r in Picker.Item(title: r, subtitle: "recent", detail: key(r) == nil ? "mount" : label, verb: key(r) == nil ? "Mount" : "Connect") { go(r) } }
-            + [Picker.Item(title: "Edit SSH Config…", subtitle: "~/.ssh/config", verb: "Edit") { [unowned self] in editSSHConfig() }]
-        Picker.show(over: window, placeholder: ssh ? "Server, user@host or ssh://host:port" : "Server, user@host:/path, sftp://, smb:// or nfs://",
-                    scope: (ssh ? "SSH" : "SFTP", []), items: items, freeText: { q in
-            q.isEmpty ? [] : [Picker.Item(title: (ssh ? "SSH to" : "Connect to") + " “\(q)”", verb: "Connect") { go(q) }]
-        })
+            + recents.map { r in Picker.Item(title: r, subtitle: "recent", detail: key(r) == nil ? "mount" : label, verb: key(r) == nil ? "Mount" : "Connect", id: "recent " + r) { go(r) } }
+            + [Picker.Item(title: "Edit SSH Config…", subtitle: "~/.ssh/config", verb: "Edit", id: "config") { [unowned self] in editSSHConfig() }]
+        // What a computer nearby may be already: a saved server, a ~/.ssh/config host, a recent — by name or address,
+        // whoever logs in, and as `ssh -G` has it once learned.
+        let targets = savedServers.map(\.target) + hosts.flatMap { h in [h.alias, h.hostName].compactMap { $0 }.map { SFTPTarget(host: $0, port: h.port) } }
+            + recents.compactMap { if case let .sftp(t, _)? = ServerAddress.parse($0) { t } else { nil } }
+        let nearby = Nearby(ssh: ssh, known: {
+            Set((targets.map(ServerRow.key) + targets.compactMap(ServerLock.identity)).map { $0.lowercased().split(separator: "@").last.map(String.init) ?? "" } + recents.map { $0.lowercased() })
+        }, go: go) { [unowned self] in editServer(SavedServer(address: $0) ?? SavedServer(), title: "New Server", connect: kind) }
+        let picker = Picker.show(over: window, placeholder: ssh ? "Server, user@host or ssh://host:port" : "Server, user@host:/path, sftp://, smb:// or nfs://",
+                    scope: (ssh ? "SSH" : "SFTP", []), items: items + nearby.rows, rank: { it, q in
+            // Nearby stays last, under its header: no stranger's name comes before a saved server.
+            Fuzzy.score(q, it.title + " " + it.subtitle).map { it.group == Nearby.group ? $0 - 1_000_000 : $0 }
+        }, freeText: { q in
+            q.isEmpty ? [] : [Picker.Item(title: (ssh ? "SSH to" : "Connect to") + " “\(q)”", verb: "Connect", id: "typed") { go(q) }]
+        }, onClose: { _, _ in nearby.close() })
+        nearby.picker = picker
+        nearby.changed = { [weak picker, unowned nearby] in picker?.replace(items + nearby.rows) }
+        Task {
+            await ServerLock.learn(again: true)   // ~/.ssh/config may have changed
+            nearby.changed()
+        }
     }
 
     /// Opens ~/.ssh/config in the editor; made first if missing, owner-only (ssh refuses a config others can write).
