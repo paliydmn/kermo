@@ -184,7 +184,11 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     private var moves = 0
     /// The `loadGen` of a listing that goes elsewhere (a folder, a server), till it's here or failed; `missed`: a re-list
     /// asked for meanwhile, which would have dropped it.
-    private var leaving: Int?, missed = false
+    private var leaving: Int? { didSet { loading = nil } }
+    private var missed = false
+    /// What the status line says of a folder that takes its time, where ⎋ can stop going there: back after a `busy`'s message.
+    private var loading: String?
+    private var stillBusy: String? { busyOps.last?.message ?? (leaving == loadGen ? loading : nil) }
     /// The server listing in flight; ⎋ cancels it.
     private var remoteFlag: CancelFlag?
     /// The SFTP session this panel's listings of its server share, while it shows that server.
@@ -683,7 +687,6 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         connecting = nil   // a pending server listing is dropped too
         let gen = loadGen
         leaving = newPath != path || remote != nil || keep != nil ? gen : nil
-        let stops = leaving != nil && keep == nil ? " ⎋ cancels" : ""   // a tab's: the rows shown are the tab before's
         let started = Date()
         // Set before the sort: the rows come from it (`sortedAll`), and the resolve after finds nothing to change.
         let linkDirs = newPath == path && watcher != nil ? Set(all.filter(\.linkDir).map(\.name)) : []
@@ -692,7 +695,10 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, gen == self.loadGen, self.loadedGen < gen else { return }
-                self.busyMessage = "Loading \((newPath as NSString).abbreviatingWithTildeInPath)…" + stops
+                let message = "Loading \((newPath as NSString).abbreviatingWithTildeInPath)…"
+                // Not a tab's (the rows shown are the tab before's), nor a server tab's never listed: nothing to stay at.
+                if self.leaving == gen, keep == nil, self.remote == nil || !self.all.isEmpty { self.loading = message + " ⎋ cancels" }
+                self.busyMessage = self.loading ?? message
             }
         }
         Task { [weak self] in
@@ -1231,15 +1237,13 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     /// Runs `work` off the main thread with `message` and a spinner in the status line; ⎋ cancels it (`work` gets
     /// the flag). Cancelled, it comes back as `CancellationError`, whatever `work` threw.
-    /// Going to a folder that takes its time (a share that stopped answering hangs for good), and the status line says so.
-    private var stopsMove: Bool { leaving == loadGen && remoteFlag == nil && busyMessage?.hasSuffix(" ⎋ cancels") == true }
-
-    /// ⎋: stops a server listing being made and every `busy` wait; or the panel stays where it is.
+    /// ⎋: stops a server listing being made and every `busy` wait; or, when that's what the status line says, going to a
+    /// folder that takes its time (a share that stopped answering hangs for good): the panel stays where it is.
     func cancelBusy() {
-        if stopsMove, busyOps.isEmpty {
+        if stopsMove {
             loadGen += 1   // its listing doesn't land when it comes
             loadedGen = loadGen
-            busyMessage = nil
+            busyMessage = busyOps.last?.message
             return arrived()
         }
         remoteFlag?.cancel()
@@ -1250,6 +1254,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             flash("Stopped looking at \(l.source.title.lowercased())")
         }
     }
+
+    private var stopsMove: Bool { leaving == loadGen && loading != nil && busyMessage == loading }
 
     @objc private func cancelClicked() { cancelBusy() }
     @objc private func backClicked() { goUp() }   // ⌫'s (`go.up`) on results: back to the folder
@@ -1292,7 +1298,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         }
         let shown = busyOps.first { $0.flag === flag }?.message ?? mine
         busyOps.removeAll { $0.flag === flag }
-        if busyMessage == shown { busyMessage = busyOps.last?.message }   // one still running says so again
+        if busyMessage == shown { busyMessage = stillBusy }   // one still running says so again
         return flag.isCancelled ? .failure(CancellationError()) : r
     }
 
@@ -1623,7 +1629,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 }
             }
             guard let self, gen == loadGen else { return }
-            if case .failure(let e as SFTPError) = result, e.connection { missed = false }   // said once: no second login
+            if case .failure(let e as SFTPError) = result, e.connection, remote?.target == target { missed = false }   // said once: no second login
             arrived()
             remoteFlag = nil
             // Connected: not until the panel shows it — a moment with neither made it look unused, and its connection

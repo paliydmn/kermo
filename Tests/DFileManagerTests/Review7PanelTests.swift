@@ -438,6 +438,8 @@ extension ServerLockTests {
         await Task.yield()
         panel.navigate(to: slow)
         await until { panel.busyMessage?.hasSuffix(" ⎋ cancels") == true }
+        _ = await panel.busy("Checking…") { _ in usleep(50_000) }
+        #expect(panel.busyMessage?.hasPrefix("Loading ") == true, "said again after another wait's words, and ⎋ still stops it")
         FileManager.default.createFile(atPath: from + "/four", contents: Data())
         panel.reload()
         #expect(panel.table.onKey?(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
@@ -459,6 +461,13 @@ extension ServerLockTests {
         _ = await hung.value
         try await Task.sleep(for: .milliseconds(300))
         #expect(panel.path == from)
+
+        // A server that can't be reached: what changed here meanwhile is shown.
+        panel.loadRemote(.local(server: "/usr/bin/false"), dir: slow, select: nil)
+        FileManager.default.createFile(atPath: from + "/five", contents: Data())
+        panel.reload()
+        await until { listed("five") }
+        #expect(panel.remote == nil && listed("five"))
 
         // To a server: the same.
         panel.loadRemote(.local(), dir: slow, select: nil)

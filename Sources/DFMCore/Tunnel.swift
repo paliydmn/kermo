@@ -227,7 +227,7 @@ public final class TunnelListener: @unchecked Sendable {
     /// Connections open now, those still logging in too.
     public var connections: Int { lock.withLock { count } }
 
-    /// Fails at once when the port is taken: someone listens on it on the loopback, or on every address — with
+    /// Fails when the port is taken (and still is 0.1 s later): someone listens on it on the loopback, or on every address — with
     /// SO_REUSEADDR (without it a port stays taken ~30 s after its connections close) a bind to the loopback alone would
     /// quietly take localhost:`port` over from them. Port 0: any free one (tests).
     public init(port: Int, child: @escaping @Sendable (CancelFlag) throws -> Child, onEvent: @escaping @Sendable (Event) -> Void) throws {
