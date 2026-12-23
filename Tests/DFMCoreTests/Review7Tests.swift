@@ -78,6 +78,7 @@ private let twoVolumes = FileJob.lstat(elsewhere)?.st_dev != FileJob.lstat((NSTe
     defer { for p in [d, from] { try? FileManager.default.removeItem(atPath: p) } }
     try FileManager.default.createDirectory(atPath: from, withIntermediateDirectories: true)
     try Data(count: size).write(to: URL(fileURLWithPath: from + "/big"))
+    try Data(count: 1 << 20).write(to: URL(fileURLWithPath: d + "/src/a"))
     let job = FileJob(.copy, sources: [from + "/big", d + "/src/a"], destDir: d + "/dst")
     job.countWhileCopying = true
     job.clones = { _ in false }
@@ -85,7 +86,7 @@ private let twoVolumes = FileJob.lstat(elsewhere)?.st_dev != FileJob.lstat((NSTe
         while job.progress.doneBytes == 0 { usleep(20) }
         job.isPaused = true
     }
-    job.freeAt = { [unowned job] _, _ in job.isPaused = false; return 100_000 }   // what's left once "big" has its own
+    job.freeAt = { [unowned job] _, _ in job.isPaused = false; return 2 << 20 }   // what's left once "big" has its own
     job.resolveRoom = { need, free in asked.update { $0.append([need, free]) }; return false }
     job.run()
     #expect(asked.value.isEmpty && job.progress.state == .done && names(d + "/dst") == ["a", "big"], "\(asked.value)")

@@ -129,10 +129,11 @@ public enum ToolExec {
                 let kept = env[SFTP.keptSudo] != nil
                 guard let password = kept ? SFTP.sudoPasswordKept?(t) : SFTP.sudoPassword?(t, wrong),
                       !kept || refusedKept.withLock({ $0[key(t)] }) != password.hashValue else { throw NoPassword() }
-                guard !password.contains(where: \.isNewline) else { wrong = true; continue }   // sudo reads one line
+                guard !password.contains(where: \.isNewline) else { if kept { throw NoPassword() }; wrong = true; continue }   // sudo reads one line
                 var r = try once(p, on: t, password: password, timeout: timeout, cancel: cancel, env: env, command: command)
                 r.password = password
                 if r.started {
+                    refusedKept.withLock { $0[key(t)] = nil }
                     SFTP.sudoPasswordTaken?(t, password)
                     return r
                 }
@@ -140,7 +141,7 @@ public enum ToolExec {
                 if r.errors.contains("invalid option") { throw SudoServer.noStdinPassword(t, path: nil) }   // sudo-rs before 0.2.13: no -p
                 // It took the password but won't run a shell for this user: asking again won't help.
                 if SudoServer.notAllowedTexts.contains(where: r.errors.contains) { throw SFTPError(message: "sudo on \(t.host) refused: " + r.errors) }
-                if kept { refusedKept.withLock { $0[key(t)] = password.hashValue } }
+                if kept, r.status != 255 { refusedKept.withLock { $0[key(t)] = password.hashValue } }   // 255: ssh's own, sudo saw nothing
                 (wrong, said) = (true, r.errors)   // no marker (exit 97), or sudo's own "try again"
             }
             throw SFTPError(message: "sudo on \(t.host) refused the password 3 times" + (said.isEmpty ? "." : ": " + said))

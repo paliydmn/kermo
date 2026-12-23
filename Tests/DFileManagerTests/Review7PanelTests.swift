@@ -41,42 +41,42 @@ private func folder() throws -> String {
     }
 }
 
-/// D-248 (1): only an address with its scheme goes to Connect; `web:/etc` and `host` are names of folders.
-@MainActor @Test func goToPathTakesAnAddress() async throws {
-    for a in ["sftp://me@web/etc", " SSH://web:2222", "smb://nas/share", "nfs://nas/x", "afp://nas/x"] { #expect(PanelViewController.isAddress(a)) }
-    for p in ["web:/etc", "host", "/etc", "~/x", "sftp:", "https://x", "a/sftp://b"] { #expect(!PanelViewController.isAddress(p)) }
-    let d = try folder()
-    defer { try? FileManager.default.removeItem(atPath: d) }
-    let panel = PanelViewController(tabs: [d], index: 0, showHidden: false)
-    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
-    w.isReleasedWhenClosed = false
-    w.contentViewController = panel
-    defer { panel.shutdown(); w.close() }
-    var got: [String] = [], results: [String?] = []
-    panel.onAddress = { got.append($0) }
-    panel.onRemoteResult = { results.append($1) }
-    func go(_ s: String) {
-        panel.beginPathEditing()
-        (w.firstResponder as? NSTextView)?.string = s
-        panel.fieldKey("path.go")
-    }
-    go("sftp://me@web-07.invalid/etc")
-    #expect(got == ["sftp://me@web-07.invalid/etc"] && w.firstResponder === panel.table)
-    panel.loadRemote(.local(), dir: d, select: nil)
-    await until { panel.remote != nil }
-    go("sftp://me@web-07.invalid/srv")
-    #expect(got.last == "sftp://me@web-07.invalid/srv" && panel.remote?.dir == d, "not a path on this server")
-    // A folder that isn't there: said in the status line; the server is fine.
-    results = []
-    go("/none-" + UUID().uuidString)
-    await until { !results.isEmpty }
-    #expect(results == [nil] && panel.remote?.dir == d)
-    go("web:none")
-    await until { results.count == 2 }
-    #expect(results == [nil, nil] && got.count == 2)
-}
-
 extension ServerLockTests {
+    /// D-248 (1): only an address with its scheme goes to Connect; `web:/etc` and `host` are names of folders.
+    @Test func goToPathTakesAnAddress() async throws {
+        for a in ["sftp://me@web/etc", " SSH://web:2222", "smb://nas/share", "nfs://nas/x", "afp://nas/x"] { #expect(PanelViewController.isAddress(a)) }
+        for p in ["web:/etc", "host", "/etc", "~/x", "sftp:", "https://x", "a/sftp://b"] { #expect(!PanelViewController.isAddress(p)) }
+        let d = try folder()
+        defer { try? FileManager.default.removeItem(atPath: d) }
+        let panel = PanelViewController(tabs: [d], index: 0, showHidden: false)
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentViewController = panel
+        defer { panel.shutdown(); w.close() }
+        var got: [String] = [], results: [String?] = []
+        panel.onAddress = { got.append($0) }
+        panel.onRemoteResult = { results.append($1) }
+        func go(_ s: String) {
+            panel.beginPathEditing()
+            (w.firstResponder as? NSTextView)?.string = s
+            panel.fieldKey("path.go")
+        }
+        go("sftp://me@web-07.invalid/etc")
+        #expect(got == ["sftp://me@web-07.invalid/etc"] && w.firstResponder === panel.table)
+        panel.loadRemote(.local(), dir: d, select: nil)
+        await until { panel.remote != nil }
+        go("sftp://me@web-07.invalid/srv")
+        #expect(got.last == "sftp://me@web-07.invalid/srv" && panel.remote?.dir == d, "not a path on this server")
+        // A folder that isn't there: said in the status line; the server is fine.
+        results = []
+        go("/none-" + UUID().uuidString)
+        await until { !results.isEmpty }
+        #expect(results == [nil] && panel.remote?.dir == d)
+        go("web:none")
+        await until { results.count == 2 }
+        #expect(results == [nil, nil] && got.count == 2)
+    }
+
     /// The lock holds for an address typed in Go to Path, as for Connect.
     @Test func anAddressOfALockedServerAsksFirst() async throws {
         let (app, a, _, done) = try toolsApp()

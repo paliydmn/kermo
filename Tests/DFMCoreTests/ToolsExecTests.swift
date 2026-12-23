@@ -129,7 +129,7 @@ extension SudoPasswordTests {
         defer { SFTP.sudoPasswordKept = nil }
         let unasked = Answers([nil]), env = [SFTP.keptSudo: "1"]
         try Self.answering(unasked) {
-            for wrong in [nil, "wrong-one"] {
+            for wrong in [nil, "two\nlines", "wrong-one"] {
                 kept = wrong
                 #expect(throws: ToolExec.NoPassword.self) { try ToolExec.run(make, on: .local(), timeout: 30, cancel: CancelFlag(), env: env) { setsid + $0.command } }
             }

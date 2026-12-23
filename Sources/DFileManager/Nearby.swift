@@ -158,6 +158,7 @@ private final class Bonjour {
     /// One socket for all of it, whatever announces itself: each operation is on it, and ends with it.
     private var connection: DNSServiceRef?
     private var ops: [Op] = []
+    private var stopped = false
     private var seen = Set<String>()
     private let got: @MainActor (Nearby.Event) -> Void
     private let own = (SCDynamicStoreCopyLocalHostName(nil) as String?).map { $0.lowercased() + ".local" }
@@ -166,7 +167,7 @@ private final class Bonjour {
 
     func stop() {
         connection.map(DNSServiceRefDeallocate)
-        (connection, ops) = (nil, [])
+        (connection, ops, stopped) = (nil, [], true)
     }
 
     func start(_ types: [String]) {
@@ -178,12 +179,15 @@ private final class Bonjour {
                     guard let op, err != 0 || flags & DNSServiceFlags(kDNSServiceFlagsAdd) != 0 else { return }
                     let me = Unmanaged<Op>.fromOpaque(op).takeUnretainedValue()
                     let (name, type, domain) = (name.map { String(cString: $0) } ?? "", type.map { String(cString: $0) } ?? "", domain.map { String(cString: $0) } ?? "")
-                    MainActor.assumeIsolated { err != 0 ? me.owner?.got(.failed(err)) : me.owner?.resolve(name, type, domain, me.find.mount) }
+                    MainActor.assumeIsolated { err != 0 ? me.owner?.fail(err) : me.owner?.resolve(name, type, domain, me.find.mount) }
                 }, op)
             }
         }
-        if err != 0 { DispatchQueue.main.async { [weak self] in self?.got(.failed(err)) } }   // after `browse` has returned
+        if err != 0 { fail(err) }
     }
+
+    /// Said once `browse` has returned, or dnssd's callback has: hearing it stops everything here.
+    private func fail(_ err: Int32) { DispatchQueue.main.async { [weak self] in if let self, !stopped { got(.failed(err)) } } }
     private static let shared = DNSServiceFlags(kDNSServiceFlagsShareConnection)
 
     private func begin(_ op: Op, _ call: (UnsafeMutablePointer<DNSServiceRef?>, UnsafeMutableRawPointer) -> DNSServiceErrorType) -> DNSServiceErrorType {
