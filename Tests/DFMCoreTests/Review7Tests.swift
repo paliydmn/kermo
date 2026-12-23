@@ -192,10 +192,10 @@ private let twoVolumes = FileJob.lstat(elsewhere)?.st_dev != FileJob.lstat((NSTe
 }
 
 /// Swift 6.4's `#expect((x?.text ?? "").hasPrefix("a"))` passes whatever the text: a call on a parenthesized `?. … ??` that
-/// is the whole condition. With `== true` it checks.
+/// is the whole condition. With `== true` it checks. Looks at conditions on one line.
 @Test func noExpectationThatAlwaysPasses() throws {
     let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    let always = try Regex(#"#(expect|require)\(\(.*\?\..* \?\? [^ ]*\)\.\w+(\([^{=]*\))?(, ".*)?\)\s*$"#).anchorsMatchLineEndings()
+    let always = try Regex(#"#(expect|require)\(\(.*\?\..* \?\? [^ ]*\)\.\w+(\([^{=]*\))?(, ".*)?\)\s*(//.*|\}.*)?$"#).anchorsMatchLineEndings()
     var seen = 0
     for case let f as URL in try #require(FileManager.default.enumerator(at: tests, includingPropertiesForKeys: nil)) where f.pathExtension == "swift" {
         seen += 1
@@ -204,5 +204,5 @@ private let twoVolumes = FileJob.lstat(elsewhere)?.st_dev != FileJob.lstat((NSTe
         }
     }
     #expect(seen > 50)
-    for form in [#"((a?.b ?? "").isEmpty)"#, #"(((w.v as? T)?.s ?? "").hasPrefix("hi"), "why")"#] { #expect("#expect\(form)".contains(always), "\(form)") }
+    for form in [#"((a?.b ?? "").isEmpty)"#, #"(((w.v as? T)?.s ?? "").hasPrefix("hi"), "why")"#, #"((a?.b ?? "").isEmpty)   // why"#] { #expect("#expect\(form)".contains(always), "\(form)") }
 }
