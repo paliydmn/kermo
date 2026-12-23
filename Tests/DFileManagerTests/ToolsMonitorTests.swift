@@ -291,7 +291,8 @@ extension ServerLockTests {
         if case .watched(let s, _) = w.rows[1] { #expect(s.title == "localhost") } else { Issue.record("no WATCHED row: \(w.rows)") }
         #expect(w.sidebar.selectedRow == 1, "the page's server, now under WATCHED")
         #expect(app.idleServers([SavedServer(address: "localhost")!.target]).isEmpty, "a watched server's connection isn't idle")
-        #expect(live(page)?.strip.stringValue.hasPrefix("Watched in the background · every 1 s") == true)
+        await toolsUntil { live(page)?.strip.stringValue.hasPrefix("Watched") == true }   // the page draws a turn of the main loop later
+        #expect(live(page)?.strip.stringValue.hasPrefix("Watched in the background · every 1 s") == true, "\(live(page)?.strip.stringValue ?? "no page")")
 
         closeWindows()
         try await Task.sleep(for: .milliseconds(400))
