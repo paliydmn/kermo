@@ -7,15 +7,14 @@ let testSlowness: Double = {
     return Double(ProcessInfo.processInfo.environment["DFM_TEST_SLOW"] ?? "") ?? 1
 }()
 
-/// The run's main ends in `CFRunLoopRun(); exit(0)`. AppKit may stop that loop (its event thread does, at any window
-/// server event), and the run ended midway, with status 0 and no summary. So the loop runs inside a block of its own
-/// (not of the main queue, which goes on being served) and starts again when stopped; the run's end calls `exit` itself.
 private let steadyTestProcess: Void = {
-    // A window's opening animation waits for the screen: with it off (or none, on CI) each window kept a thread of the
-    // shared 64 for good, and then nothing was read in the background any more.
+    // A window's opening animation waits for the screen: with the display off each window kept a thread of the shared 64
+    // for good, and then nothing was read in the background any more.
     UserDefaults.standard.register(defaults: ["NSAutomaticWindowAnimationsEnabled": false])
-    CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) { while true { CFRunLoopRun() } }
-    CFRunLoopWakeUp(CFRunLoopGetMain())
+    // The run's main ends in `CFRunLoopRun(); exit(0)`. AppKit may stop that loop (its event thread does, at any window
+    // server event), and the run ended midway, with status 0 and no summary. An exit outside the loop is that one: the
+    // loop goes on, and the run's own end calls `exit` from inside it.
+    atexit { while CFRunLoopCopyCurrentMode(CFRunLoopGetMain()) == nil { CFRunLoopRun() } }
 }()
 
 /// Checks `done` every 10 ms, on the caller's actor, until it holds or `seconds` (× DFM_TEST_SLOW) pass: whether it held.
