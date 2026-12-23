@@ -35,6 +35,7 @@ Release:
 - A tunnel whose password question was cancelled, or got a wrong password, doesn't ask again for 30 seconds: a database client that keeps retrying no longer brings it back every few seconds. → [Tunnels](docs/tunnels.md)
 - Opening a server's page in the Tools window no longer brings up a sudo password question by itself: a button there says the password is needed.
 - A root panel says that a search, and an archive that failed, ran as you and not as root. → [Root panel](docs/root-panel.md#what-runs-as-root)
+- A folder that keeps changing (a build, a download), or a copy that ends, no longer drops the move you had just begun to another folder or server.
 - A path that isn't there no longer marks its server with a red ◆.
 - A panel's last column is no longer cut off when more columns show than fit: Name gives way. → [Tags, Info and permissions](docs/files.md#tags-info-and-permissions)
 - In ⇧⌘P and the other lists ↩, the arrows and typing work after a click on a row; ⌘G works in the terminal's find field.

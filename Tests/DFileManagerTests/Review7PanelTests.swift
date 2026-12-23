@@ -395,3 +395,55 @@ extension ServerLockTests {
     panel.hiddenColumns = []
     check(495, "all again")
 }
+
+/// A folder that keeps changing (a build, a download) re-lists itself, and so does a panel after a copy: that dropped the
+/// move the user had begun — into a slow folder, or to a server — and the panel stayed where it was.
+@MainActor @Test func aReListDoesntDropAMoveUnderWay() async throws {
+    let from = try folder(), slow = try folder()
+    defer { for d in [from, slow] { try? FileManager.default.removeItem(atPath: d) } }
+    let panel = PanelViewController(tabs: [from], index: 0, showHidden: false)
+    panel.loadViewIfNeeded()
+    defer { panel.shutdown() }
+    func listed(_ n: String) -> Bool { panel.listedItems.contains { $0.name == n } }
+    FileManager.default.createFile(atPath: from + "/one", contents: Data())
+    await until { panel.path == from && listed("one") }
+
+    // The slow folder's listing waits; meanwhile the folder shown changes, and a copy's end re-lists it.
+    let gate = DispatchSemaphore(value: 0)
+    let held = Task { await PanelViewController.listings.run(slow) { gate.wait(); return .failure(CocoaError(.fileReadUnknown)) } }
+    await Task.yield()
+    panel.navigate(to: slow)
+    FileManager.default.createFile(atPath: from + "/two", contents: Data())
+    panel.reload()
+    try await Task.sleep(for: .milliseconds(500))
+    gate.signal()
+    _ = await held.value
+    await until(5) { panel.path == slow }
+    #expect(panel.path == slow, "the move went through")
+
+    // One that fails: the panel stays, and shows what changed meanwhile.
+    panel.navigate(to: from)
+    await until { panel.path == from && listed("two") }
+    panel.navigate(to: from + "/nope")
+    FileManager.default.createFile(atPath: from + "/three", contents: Data())
+    panel.reload()
+    await until { listed("three") }
+    #expect(panel.path == from && listed("three"))
+
+    // ⌘R drops a move that hangs.
+    let gate2 = DispatchSemaphore(value: 0)
+    let hung = Task { await PanelViewController.listings.run(slow) { gate2.wait(); return .failure(CocoaError(.fileReadUnknown)) } }
+    await Task.yield()
+    panel.navigate(to: slow)
+    panel.reload(asked: true)
+    gate2.signal()
+    _ = await hung.value
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(panel.path == from)
+
+    // To a server: the same.
+    panel.loadRemote(.local(), dir: slow, select: nil)
+    panel.reload()
+    await until(10) { panel.remote?.dir == slow }
+    #expect(panel.remote?.dir == slow, "connected")
+}

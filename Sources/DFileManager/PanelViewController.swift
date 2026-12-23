@@ -182,6 +182,9 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     /// `loadGen`, but a re-list of the same place (`reload`) doesn't count: ↩ or ⌘L that looked at the disk off the
     /// main thread is dropped if the user went elsewhere meanwhile, not because the folder changed.
     private var moves = 0
+    /// The `loadGen` of a listing that goes elsewhere (a folder, a server), till it's here or failed; `missed`: a re-list
+    /// asked for meanwhile, which would have dropped it.
+    private var leaving: Int?, missed = false
     /// The server listing in flight; ⎋ cancels it.
     private var remoteFlag: CancelFlag?
     /// The SFTP session this panel's listings of its server share, while it shows that server.
@@ -679,6 +682,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         loadGen += 1
         connecting = nil   // a pending server listing is dropped too
         let gen = loadGen
+        leaving = newPath != path || remote != nil ? gen : nil
         let started = Date()
         // Set before the sort: the rows come from it (`sortedAll`), and the resolve after finds nothing to change.
         let linkDirs = newPath == path && watcher != nil ? Set(all.filter(\.linkDir).map(\.name)) : []
@@ -707,6 +711,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 same = await Blocking.run(.userInitiated) { r.0 == shown && zip(r.0, shown).allSatisfy { $0.name.utf8.elementsEqual($1.name.utf8) } }
             }
             guard let self, gen == loadGen else { return }
+            arrived(result)
             // A tab switched to (`loadTab`), its folder gone: the rows shown are the tab before's — not taken as this one's (D-238).
             let tabsOwn = tabLoad == newPath && parked == nil && !all.isEmpty   // from an empty one: home, as a tab with nothing shown
             tabLoad = nil
@@ -829,13 +834,23 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         stopPreview()
     }
 
-    /// Search results and archives stay as they are: re-listing `path` would replace them with the folder.
-    func reload(select: String? = nil) {
+    /// Search results and archives stay as they are: re-listing `path` would replace them with the folder. On the way
+    /// elsewhere nothing is re-listed (a busy folder, a copy's end dropped the move) unless that fails; `asked`: by ⌘R,
+    /// which drops a move that hangs.
+    func reload(select: String? = nil, asked: Bool = false) {
         guard showing.isFolderListing else { return }   // a list: ⌘R reads it (`readList`)
+        if leaving == loadGen, !asked { missed = true; return }
         let m = moves
         defer { moves = m }
         if let r = remote { return loadRemote(r.target, dir: r.dir, select: select) }
         navigate(to: path, select: select, history: .none)
+    }
+
+    /// A listing is back: the re-list that waited for it is due if the panel stays where it was.
+    private func arrived<T>(_ result: Result<T, Error>) {
+        leaving = nil
+        if missed, case .failure = result { scheduleReload() }
+        missed = false
     }
 
     private nonisolated static func freeSpace(_ path: String) -> String {
@@ -1563,6 +1578,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         let target = remote.map { $0.target.persisting(target.persist) == target ? $0.target : target } ?? target
         loadGen += 1
         let gen = loadGen
+        leaving = remote?.target != target || remote?.dir != dir ? gen : nil
         let flag = CancelFlag()
         remoteFlag = flag
         let opening = remote?.target != target   // not a folder of the server already open here
@@ -1575,6 +1591,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         Task { [weak self] in
             if opening, await !ServerLock.authorize(target) {
                 guard let self, gen == loadGen else { return }
+                arrived(Result<Void, Error>.failure(CancellationError()))
                 remoteFlag = nil
                 connecting = nil
                 busyMessage = busyOps.last?.message
@@ -1597,6 +1614,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 }
             }
             guard let self, gen == loadGen else { return }
+            arrived(result)
             remoteFlag = nil
             // Connected: not until the panel shows it — a moment with neither made it look unused, and its connection
             // was stopped right after the first listing (the next session logged in again).
