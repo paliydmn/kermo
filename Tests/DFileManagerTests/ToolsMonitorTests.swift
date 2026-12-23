@@ -895,7 +895,7 @@ extension ServerLockTests {
         press(rowButtons(table, 0).first { $0.title == "Folder" })
         await toolsUntil { touched == 1 }
         try await Task.sleep(for: .milliseconds(200))
-        #expect(touched == 1 && shown.count == 1, "locked: Touch ID first, and nothing without it")
+        #expect(touched == 1 && shown.count == 1, "locked: Touch ID first, and nothing without it (asked \(touched)×: \(page.result.stringValue))")
     }
 
     /// A dashboard table keeps its cursor on its row's key (review 3, PR A): through a sample that reorders the rows,

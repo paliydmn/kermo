@@ -90,9 +90,7 @@ import Testing
     var trips: Int { ((try? String(contentsOfFile: dir + "/trips", encoding: .utf8)) ?? "").count }
 }
 
-@MainActor func toolsUntil(_ done: () -> Bool) async {
-    for _ in 0..<250 where !done() { try? await Task.sleep(for: .milliseconds(20)) }
-}
+@MainActor func toolsUntil(_ done: () -> Bool) async { await until { done() } }
 
 /// The apps the tests make live to the end of the run: a panel's callbacks hold them unowned.
 @MainActor private var keptApps: [AppDelegate] = []
