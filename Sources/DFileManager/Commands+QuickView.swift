@@ -30,7 +30,7 @@ extension AppDelegate {
     }
 
     func openTerminal() {
-        if let r = active.remote { return openSSH(r.target, command: SSHCommand.shell(in: r.dir)) }
+        if let r = active.remote { return openSSH(r.target, in: r.dir) }
         guard let app = terminalAppURL() else { return NSSound.beep() }
         NSWorkspace.shared.open([URL(fileURLWithPath: active.path)], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }

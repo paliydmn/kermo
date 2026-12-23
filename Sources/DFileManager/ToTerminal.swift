@@ -130,10 +130,10 @@ extension AppDelegate {
                     return .sent((asks ? "Started in a new SSH tab on \(name) — it runs once logged in" : "Ran in a new SSH tab on \(name)")
                                  + (target!.sudo ? ", as its user, not root" : "") + unhashed)
                 }
-                terminal.newSSH(user, command: SSHCommand.shell(in: dir))
+                terminal.newSSH(user, in: dir)
                 say("Waiting for \(name)'s prompt…")
             } else {
-                terminal.newShell(cwd: dir)
+                terminal.shell(in: dir)
             }
             guard let t = terminal.current else { return .notSent("No terminal tab") }
             // Shown before its shell starts reading: a view still in a closed drawer has no size yet, and a shell started

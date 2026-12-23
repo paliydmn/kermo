@@ -186,7 +186,7 @@ final class KeyBarView: NSView {
         // A mark's command (no key of its own) with the key of the panel command it takes it from there: ⌘↑ Prev Mark.
         terminalLayers = KeyBarModel.layers(AppDelegate.terminalCommands.compactMap { id in
             guard var c = commands.first(where: { $0.id == id }) else { return nil }
-            if let b = AppDelegate.terminalBranchKeys[id].flatMap({ b in commands.first { $0.id == b } }) { c.keys = b.keys }
+            if let b = AppDelegate.terminalBranchKeys[id].flatMap({ b in commands.first { $0.id == b } }) { c.keys = b.keys.filter { $0.flags.contains(.command) } }
             return c
         }, terminal: true)
         render()

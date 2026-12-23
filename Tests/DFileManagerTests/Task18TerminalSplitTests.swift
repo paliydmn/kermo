@@ -48,7 +48,7 @@ private let a = SFTPTarget(host: "a@dfm-18.invalid"), b = SFTPTarget(host: "b@df
 @MainActor @Test func joinUnsplitCloseAndSelect() throws {
     let term = terminal()
     term.restore([.init(vertical: false, panes: [a, b]), .init(vertical: true, panes: [c])])
-    #expect(targets(term) == [[a.host, b.host], [c.host]] && term.saved == [.init(vertical: false, panes: [a, b]), .init(vertical: true, panes: [c])])
+    #expect(targets(term) == [[a.host, b.host], [c.host]] && term.savedTabs.ssh == [.init(vertical: false, panes: [a, b]), .init(vertical: true, panes: [c])])
     _ = term.show()
     #expect(term.joinable.count == 1)
     term.join(term.groups[1])
@@ -82,7 +82,7 @@ private let a = SFTPTarget(host: "a@dfm-18.invalid"), b = SFTPTarget(host: "b@df
 @MainActor @Test func oldSavedTabsComeBackOneATab() {
     let term = terminal()
     term.restore([a, b])
-    #expect(targets(term) == [[a.host], [b.host]] && term.saved.allSatisfy { $0.panes.count == 1 })
+    #expect(targets(term) == [[a.host], [b.host]] && term.savedTabs.ssh.allSatisfy { $0.panes.count == 1 })
 }
 
 /// The wheel and clicks go to the pane under the mouse, not the focused one.

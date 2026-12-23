@@ -76,6 +76,11 @@ extension AppDelegate {
         cmd("ssh.reconnect", "Reconnect SSH Session", [], menu: "Server", group: 5, short: "Reconnect", aliases: "ssh") { app in
             if app.terminal.isShown { app.terminal.reconnect() } else { NSSound.beep() }
         },
+        cmd("ssh.reconnectAll", "Reconnect All SSH Sessions", [], menu: "Server", group: 5, aliases: "ssh restore") { app in
+            guard !app.terminal.disconnected.isEmpty else { return NSSound.beep() }
+            app.window.makeFirstResponder(app.terminal.show())
+            app.terminal.reconnectAll()
+        },
         cmd("ssh.config", "Edit SSH Config…", [], menu: "Server", group: 5, aliases: "ssh config hosts ~/.ssh/config") { $0.editSSHConfig() },
         cmd("remote.open", "Open Remote File", [], hidden: true) { $0.remoteOpen(.open) },
         cmd("remote.archive", "List Remote Archive", [], hidden: true) { $0.remoteArchiveList() },
@@ -127,21 +132,27 @@ extension AppDelegate {
             else if let w = AppDelegate.windowToClose(key: NSApp.keyWindow, main: app.window) { w.performClose(nil) }
             else if app.terminalActive { app.terminal.close() } else { app.active.closeTab() }
         },
+        // ⇧⌘T in the terminal and in an editor (`terminalBranches`, `editorTitles`); a panel's is Folder Tree.
+        cmd("tab.reopen", "Reopen Closed Tab", [], menu: "View/Tabs", group: 2, aliases: "undo close restore") { $0.reopenClosedTab() },
         cmd("tab.next", "Next Tab", ["ctrl+tab", "cmd+shift+]"], menu: "View/Tabs", group: 2) { app in
             if let h = app.editorKey { h.switchTab(by: 1) } else if app.terminalActive { app.terminal.switchTab(by: 1) } else { app.active.switchTab(by: 1) }
         },
         cmd("tab.prev", "Previous Tab", ["ctrl+shift+tab", "cmd+shift+["], menu: "View/Tabs", group: 2) { app in
             if let h = app.editorKey { h.switchTab(by: -1) } else if app.terminalActive { app.terminal.switchTab(by: -1) } else { app.active.switchTab(by: -1) }
         },
-        // The editor window's own: no keys of their own but Close Editor Window's.
-        cmd("editor.tab.left", "Move Tab Left", [], menu: "View/Tabs", group: 2, aliases: "editor reorder") { $0.editorKey?.moveTab(by: -1) },
-        cmd("editor.tab.right", "Move Tab Right", [], menu: "View/Tabs", group: 2, aliases: "editor reorder") { $0.editorKey?.moveTab(by: 1) },
-        cmd("editor.tabs", "All Tabs…", [], menu: "View/Tabs", group: 2, aliases: "editor list documents") { $0.editorKey?.allTabs() },
-        cmd("editor.closeOthers", "Close Other Tabs", [], menu: "View/Tabs", group: 2, aliases: "editor close all but") { app in
-            if let h = app.editorKey, let a = h.active { h.closeOthers(than: a) }
+        // No keys of their own; as those above, where the keys go (`tabRow`: the terminal's or the panel's).
+        cmd("editor.tab.left", "Move Tab Left", [], menu: "View/Tabs", group: 2, aliases: "reorder") { app in
+            if let h = app.editorKey { h.moveTab(by: -1) } else { app.tabRow.moveTab(by: -1) }
         },
-        cmd("editor.closeRight", "Close Tabs to the Right", [], menu: "View/Tabs", group: 2, aliases: "editor close") { app in
-            if let h = app.editorKey, let a = h.active { h.closeRight(of: a) }
+        cmd("editor.tab.right", "Move Tab Right", [], menu: "View/Tabs", group: 2, aliases: "reorder") { app in
+            if let h = app.editorKey { h.moveTab(by: 1) } else { app.tabRow.moveTab(by: 1) }
+        },
+        cmd("editor.tabs", "All Tabs…", [], menu: "View/Tabs", group: 2, aliases: "editor list documents") { $0.editorKey?.allTabs() },
+        cmd("editor.closeOthers", "Close Other Tabs", [], menu: "View/Tabs", group: 2, aliases: "close all but") { app in
+            if let h = app.editorKey { h.active.map { h.closeOthers(than: $0) } } else { app.tabRow.closeOtherTabs() }
+        },
+        cmd("editor.closeRight", "Close Tabs to the Right", [], menu: "View/Tabs", group: 2, aliases: "close") { app in
+            if let h = app.editorKey { h.active.map { h.closeRight(of: $0) } } else { app.tabRow.closeTabsRight() }
         },
         // The editor window's two panes: ⌘\ and ⇧⌘\ split it (`editorTitles`), these move a tab across or join them.
         cmd("editor.moveToPane", "Move to Other Pane", [], menu: "View/Tabs", group: 2, aliases: "editor split pane move") { app in
@@ -175,6 +186,7 @@ extension AppDelegate {
         cmd("term.split.down", "Split Terminal Down", ["cmd+shift+\\"], menu: "View/Tabs", group: 3, aliases: "pane above below") { app in
             if let h = app.editorKey { h.split(vertical: false) } else { app.terminal.split(vertical: false) }
         },
+        cmd("term.rename", "Rename Terminal Tab…", [], menu: "View/Tabs", group: 3, aliases: "name title") { $0.terminal.rename() },
         cmd("term.join", "Join Tab…", [], menu: "View/Tabs", group: 3, aliases: "split merge combine pane terminal") { $0.joinTerminalTab() },
         cmd("term.unsplit", "Move Pane to New Tab", [], menu: "View/Tabs", group: 3, aliases: "unsplit pane terminal") { $0.terminal.unsplit() },
         cmd("term.pane.left", "Focus Pane Left", ["cmd+opt+left"], aliases: "terminal split") { app in if let h = app.editorKey { h.focusPane(by: -1, vertical: true) } else { app.terminal.focusPane(by: -1, vertical: true) } },
@@ -246,6 +258,8 @@ extension AppDelegate {
         },
         cmd("term.mark.prev", "Previous Mark", [], menu: "View/Terminal Pane", group: 2, short: "Prev Mark", aliases: "terminal command prompt jump scroll") { $0.terminal.goToMark(by: -1) },
         cmd("term.mark.next", "Next Mark", [], menu: "View/Terminal Pane", group: 2, aliases: "terminal command prompt jump scroll") { $0.terminal.goToMark(by: 1) },
+        cmd("term.notify", "Notify When Done", [], menu: "View/Terminal Pane", group: 3, aliases: "alert command finished terminal",
+            on: { $0.terminal?.current?.awaited != nil }) { $0.notifyWhenDone() },
         cmd("term.zoom", "Zoom Pane", ["cmd+shift+return"], menu: "View/Terminal Pane", group: 3, short: "Zoom", aliases: "terminal split maximize pane whole tab") { $0.terminal.zoom() },
         cmd("view.activity", "Activity", ["cmd+opt+j"], menu: "View", group: 1,
             aliases: "copies transfers operations queue progress history retry failed", on: { $0.ops?.activityShown == true }) { $0.ops.toggleActivity() },

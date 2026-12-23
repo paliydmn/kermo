@@ -15,6 +15,19 @@ Release:
 
 ## [Unreleased]
 
+### Added
+- **Dropped SSH sessions come back by themselves**, in a new shell in the same folder; never to a production or locked server, or as root: there ↩ does it. **Reconnect All SSH Sessions** starts every ended one, asking once a server. → [Terminal](docs/terminal.md#when-a-session-ends)
+- **Notify When Done** for a command running in the terminal: macOS tells you when it ends. → [Terminal](docs/terminal.md#notify-when-done)
+- **⇧⌘T** in the terminal reopens the tab closed last; panels have **Reopen Closed Tab** in a tab's menu and ⇧⌘P. → [Terminal](docs/terminal.md#tabs)
+- Tabs of the terminal and the panels: drag to move, the middle button closes, a right-click menu, **+N** when they don't fit; terminal tabs can be renamed with a double-click. → [Panels and tabs](docs/window.md#panels-and-tabs)
+
+### Changed
+- Local terminal tabs come back after a restart, in their folders; a shell starts when its tab is first shown.
+- A server's tab says its folder too: `web-01 · nginx` in the terminal, `nginx · web-01` in a panel.
+
+### Fixed
+- Tools: a watched server whose host key has changed, or that refuses because too many keys were offered, says **needs login** instead of being tried again and again. → [Tools](docs/tools.md)
+
 ## [2.5.1] - 2026-12-16
 
 ### Fixed

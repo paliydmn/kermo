@@ -14,6 +14,8 @@ The window shows two to four panels side by side, each with its own tabs. Tab mo
 
 The tab in front has a bold title with a line under it, in the accent color or the server's purple or orange; the other tabs' titles are grey. A server's tab has its chips before its title: PROD for a production server, ROOT for a root panel. The terminal's tabs look the same, and an SSH tab's dot is green while it's connected, grey when it isn't; a root login's tab has ROOT.
 
+A panel's tab on a server is named after its folder first, then the server: `nginx · web-01`. Drag a tab to move it, close it with the middle button, right-click it for its menu: Close Other Tabs, Close Tabs to the Right, Duplicate, Open in Other Panel, Copy Path, Reopen Closed Tab. When the tabs don't fit, the row scrolls and **+N** at its right end lists them all. **Reopen Closed Tab** (its menu or ⇧⌘P) brings back up to twenty closed tabs; a server's comes back not connected.
+
 With three or four panels, F5 and F6 target the panel that was active before this one. Its path bar ends with **→ F5** in that panel's color, and the mark moves when Tab or a click makes another panel active.
 
 ### Path bar
@@ -57,7 +59,7 @@ A filter that hides every row says so in the status line, not in the middle.
 
 Going to a folder that can't be opened — a favorite that's gone, a mistyped path — beeps and says why in the status line; the panel stays where it is, on a server too. A tab whose folder is gone after a restart opens your home folder.
 
-SSH tabs in the terminal come back the same way: ↩ reconnects them ([Terminal](terminal.md)).
+The [terminal's tabs](terminal.md#tabs) come back too: local shells in their folders, SSH sessions not connected until ↩.
 
 ## Key bar
 

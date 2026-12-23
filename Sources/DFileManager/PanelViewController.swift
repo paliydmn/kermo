@@ -4,7 +4,7 @@ import Quartz
 import UniformTypeIdentifiers
 
 @MainActor
-final class PanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
+final class PanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate, TabStripHost {
     private(set) var path: String
     var showHidden: Bool { didSet { applyView(select: currentName) } }
     /// Permissions, Owner and Group columns (View ▸ Permissions & Owner); in a narrow panel they stay longer than Size and Modified.
@@ -79,7 +79,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     private var peeked: URL?   // the file `textPeek` shows: shown again (a re-list), it keeps its scroll
     var peekedText: String? { textPeek?.isHidden == false ? textPeek?.textView.string : nil }   // tests
 
-    let tabBar = NSStackView()   // one button per tab, each with a close × (internal: tests read it)
+    let strip = TabStrip(least: 118)   // one button per tab, each with a close ×
+    var tabBar: NSStackView { strip.tabs }   // tests read it
     let pathBar = PathBar()   // internal: tests click its crumbs
     private var pathField: NSTextField { pathBar.field }
     /// With 3–4 panels, at the end of the path bar of the one F5/F6 go to (`isTarget`).
@@ -486,8 +487,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         scroll.verticalScroller = ThemeScroller()
         scroll.hasVerticalScroller = true
 
-        tabBar.distribution = .fillEqually
-        tabBar.spacing = 2
+        strip.host = self
 
         for f in [pathField, filterField] {
             f.isBordered = false
@@ -534,7 +534,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             onTransfer?(items, endpoint, dir, operation == .move)
             return true
         }
-        header = Self.column([tabBar, pathBar])
+        header = Self.column([strip, pathBar])
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isHidden = true
@@ -2237,8 +2237,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             let t = tabs[i], now = i == tabIndex
             // A list or a place comes back as its server's place, the cursor on that list's row: nothing asked till ↩.
             if let l = now ? list : t.list {
-                let row = l.source is PlaceSource ? l.cursor.map { String($0.id.dropFirst("place ".count)) } : l.source.trail.first ?? l.source.title
-                return Session.Tab(path: now ? path : t.path, cursor: row, server: l.source.target, place: true)
+                return Session.Tab(path: now ? path : t.path, cursor: Self.placeRow(l), server: l.source.target, place: true)
             }
             if let pt = t.place { return Session.Tab(path: t.path, cursor: t.cursor, server: pt, place: true) }
             let server = now ? remote ?? parked : t.remote ?? t.parked
@@ -2246,6 +2245,11 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             return Session.Tab(path: now ? path : t.path, cursor: now && parked == nil ? currentName ?? pendingSelect ?? t.cursor : t.cursor,
                                server: server?.target, root: server?.target.sudo == true, dir: server?.dir)
         }
+    }
+
+    /// The row of its server's place a list comes back on.
+    private static func placeRow(_ l: ListPanel) -> String? {
+        l.source is PlaceSource ? l.cursor.map { String($0.id.dropFirst("place ".count)) } : l.source.trail.first ?? l.source.title
     }
 
     func newTab() {
@@ -2271,6 +2275,12 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     func closeTab(at i: Int? = nil) {
         let i = i ?? tabIndex
         guard tabs.count > 1, tabs.indices.contains(i) else { return NSSound.beep() }
+        if i == tabIndex { saveTab() }
+        var t = tabs[i]
+        if let r = t.remote { (t.parked, t.remote) = (r, nil) }   // brought back, it connects on ↩ as after a restart
+        if let l = t.list { (t.place, t.cursor, t.list) = (l.source.target, Self.placeRow(l), nil) }
+        closed.append((t, i, Date()))
+        closed.removeFirst(max(closed.count - 20, 0))
         guard i != tabIndex else {
             tabs.remove(at: i)
             tabIndex = min(tabIndex, tabs.count - 1)
@@ -2285,6 +2295,19 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         if wasRemote { onSessionsChange?() }
     }
 
+    /// Tabs closed here, the last one last (Reopen Closed Tab): in memory only.
+    private(set) var closed: [(tab: Tab, at: Int, when: Date)] = []
+
+    /// The tab closed last, back at its place with its cursor and history; a server's not connected till ↩.
+    func reopenClosed() {
+        guard let c = closed.popLast() else { return NSSound.beep() }
+        saveTab()
+        tabIndex = min(c.at, tabs.count)
+        tabs.insert(c.tab, at: tabIndex)
+        loadTab()
+        view.window?.makeFirstResponder(table)
+    }
+
     func switchTab(by delta: Int) {
         guard tabs.count > 1 else { return }
         switchTab(to: (tabIndex + delta + tabs.count) % tabs.count)
@@ -2297,18 +2320,65 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         loadTab()
     }
 
-    @objc private func tabClicked(_ sender: NSButton) {
-        switchTab(to: sender.tag)
-        updateTabBar()   // clicking the current tab toggled its button off
+    // MARK: The row of tabs (`TabStrip`)
+
+    var tabIDs: [UUID] { tabs.map(\.id) }
+    var tabShown: UUID? { tabs[tabIndex].id }
+
+    func tabChosen(_ id: UUID) {
+        showTab(id)
+        updateTabBar()   // a VoiceOver press on the current tab toggled its button off
         view.window?.makeFirstResponder(table)
     }
 
-    @objc private func closeTabClicked(_ sender: NSButton) {
-        closeTab(at: sender.tag)
+    /// The shown one last: the others go without loading a tab each.
+    func closeTabs(_ ids: [UUID]) {
+        for id in ids.filter({ $0 != tabShown }) + ids.filter({ $0 == tabShown }) { if let i = tabs.firstIndex(where: { $0.id == id }) { closeTab(at: i) } }
+        view.window?.makeFirstResponder(table)
+    }
+
+    func moveTab(_ id: UUID, to i: Int) {
+        guard let from = tabs.firstIndex(where: { $0.id == id }), tabs.indices.contains(i), let shown = tabShown else { return }
+        tabs.insert(tabs.remove(at: from), at: i)
+        tabIndex = tabs.firstIndex { $0.id == shown }!
+        updateTabBar()
+        onPathChange?()   // saves the session
+    }
+
+    func tabDoubleClicked(_ id: UUID) {}
+
+    func tabMenu(_ id: UUID) -> [NSMenuItem] {
+        guard let i = tabs.firstIndex(where: { $0.id == id }) else { return [] }
+        let now = i == tabIndex, t = tabs[i], server = now ? remote ?? parked : t.remote ?? t.parked
+        let dir: String? = (now ? list : t.list) != nil || t.place != nil ? nil : server?.dir ?? (now ? path : t.path)   // a list isn't a folder
+        return [MenuAction.item("Duplicate Tab") { [weak self] in
+                    self?.duplicate(id)
+                },
+                MenuAction.item("Open in Other Panel", on: dir != nil && onOpenInOther != nil) { [weak self] in self?.onOpenInOther?(dir!, server?.target) },
+                MenuAction.item("Copy Path", on: dir != nil) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(dir!, forType: .string)
+                },
+                .separator(),
+                MenuAction.item("Reopen Closed Tab", on: !closed.isEmpty) { [weak self] in self?.reopenClosed() }]
+    }
+
+    /// Beside it, shown: with its cursor, without its marks and history.
+    private func duplicate(_ id: UUID) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        if i == tabIndex { newTab() } else {
+            saveTab()
+            let t = tabs[i], l = t.list.map { ListPanel($0.source, content: $0.content, select: $0.cursorID) }
+            tabs.insert(Tab(path: t.path, cursor: t.cursor, remote: t.remote, parked: t.parked, list: l, place: t.place), at: i + 1)
+            tabIndex = i + 1
+            loadTab()
+        }
         view.window?.makeFirstResponder(table)
     }
 
     private func saveTab() {
+        // Its folder's listing isn't in yet: the rows and `path` are the tab's before, it stays as it was.
+        if let tabLoad, tabLoad == tabs[tabIndex].path, remote == nil, parked == nil, list == nil { return }
         tabs[tabIndex].path = path
         // A parked tab's is its own; a tab whose listing isn't in yet keeps the one it came with.
         if parked == nil { tabs[tabIndex].cursor = currentName ?? pendingSelect ?? tabs[tabIndex].cursor }
@@ -2332,6 +2402,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     private func loadTab() {
         let t = tabs[tabIndex]
+        tabLoad = nil
         backStack = t.back
         forwardStack = t.forward
         // Marks and filter are the tab's own, also in another tab of the same folder. They come back with the tab's
@@ -2422,26 +2493,22 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     }
 
     private func updateTabBar() {
-        tabBar.isHidden = tabs.count < 2
-        tabBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for (i, t) in tabs.enumerated() {
-            if let l = i == tabIndex ? list : t.list {
+        strip.isHidden = tabs.count < 2
+        // What tells them apart first: four folders of one server were "SFTP · web…" four times.
+        strip.show(tabs.enumerated().map { i, t in
+            let now = i == tabIndex
+            if let l = now ? list : t.list {
                 let chips = Chip.of(l.source.target)
-                tabBar.addArrangedSubview(Self.tabButton("\(SavedServer.name(for: l.source.target.asUser)) · \(l.source.title)".bidiVisible, lead: Chip.text(chips),
-                                                         tint: Chip.tint(chips), tip: "\(l.source.title) of \(l.source.target.shown)", index: i, current: i == tabIndex,
-                                                         target: self, action: #selector(tabClicked(_:)), close: #selector(closeTabClicked(_:))))
-                continue
+                return .init(id: t.id, parts: [(Chip.text(chips), "\(l.source.title) · \(SavedServer.name(for: l.source.target.asUser))".listed)],
+                             tint: Chip.tint(chips), tip: "\(l.source.title) of \(l.source.target.shown)")
             }
-            if let r = i == tabIndex ? remote ?? parked : t.remote ?? t.parked {
-                let name = r.dir == "/" ? "/" : (r.dir as NSString).lastPathComponent.bidiVisible, chips = Chip.of(r.target)
-                tabBar.addArrangedSubview(Self.tabButton("SFTP · \(r.target.shown) · \(name)", lead: Chip.text(chips), tint: Chip.tint(chips), tip: "\(r.target.shown):\(r.dir)",
-                                                         index: i, current: i == tabIndex, target: self, action: #selector(tabClicked(_:)), close: #selector(closeTabClicked(_:))))
-                continue
+            if let r = now ? remote ?? parked : t.remote ?? t.parked {
+                let name = r.dir == "/" ? "/" : (r.dir as NSString).lastPathComponent.listed, chips = Chip.of(r.target)
+                return .init(id: t.id, parts: [(Chip.text(chips), "\(name) · \(SavedServer.name(for: r.target.asUser))")], tint: Chip.tint(chips), tip: "\(r.target.shown):\(r.dir)")
             }
-            let p = i == tabIndex ? path : t.path
-            tabBar.addArrangedSubview(Self.tabButton(p == "/" ? "/" : (p as NSString).lastPathComponent.bidiVisible, tip: (p as NSString).abbreviatingWithTildeInPath, index: i,
-                                                     current: i == tabIndex, target: self, action: #selector(tabClicked(_:)), close: #selector(closeTabClicked(_:))))
-        }
+            let p = now ? path : t.path
+            return .init(id: t.id, parts: [(nil, p == "/" ? "/" : (p as NSString).lastPathComponent.listed)], tip: (p as NSString).abbreviatingWithTildeInPath)
+        }, current: tabShown)
     }
 
     /// A tab: `action` on click, `close` on its × (both get the button with `tag` = index). The terminal's tabs use it too.
@@ -2454,6 +2521,27 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                   italic: italic, button: button)
     }
 
+    /// What a tab says: a row whose tabs are the same ones sets just this (`TabStrip`).
+    static func tabTitle(_ parts: [(NSAttributedString?, String)], current: Bool, italic: Bool = false) -> NSAttributedString {
+        let size = NSFont.smallSystemFontSize
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.lineBreakMode = .byTruncatingMiddle
+        let pad = NSTextAttachment()
+        let before: CGFloat = parts.first?.0 == nil ? 16 : 2   // its marks take room enough: the server's name gets the rest
+        (pad.image, pad.bounds) = (NSImage(size: NSSize(width: before, height: 1)), NSRect(x: 0, y: 0, width: before, height: 1))
+        let text = NSMutableAttributedString(attachment: pad)
+        let plain = current ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
+        let font = italic ? NSFontManager.shared.convert(plain, toHaveTrait: .italicFontMask) : plain
+        for (n, (lead, title)) in parts.enumerated() {
+            if n > 0 { text.append(NSAttributedString(string: "  │  ", attributes: [.foregroundColor: NSColor.tertiaryLabelColor])) }
+            if let lead { text.append(lead); text.append(NSAttributedString(string: " ")) }
+            text.append(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: current ? NSColor.labelColor : NSColor.secondaryLabelColor]))
+        }
+        text.addAttributes([.paragraphStyle: style], range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
     /// A tab of several terminal panes: their titles side by side, each after its `lead` (its state, its chips). `tint`:
     /// the line's color (production's, root's) instead of the accent. `button`: one of a subclass (the editor's tabs).
     static func tabButton(_ parts: [(NSAttributedString?, String)], tint: NSColor? = nil, tip: String, index i: Int, current: Bool,
@@ -2464,27 +2552,11 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         b.setButtonType(.pushOnPushOff)
         b.bezelStyle = .accessoryBarAction
         b.controlSize = .small
-        let size = NSFont.smallSystemFontSize
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        style.lineBreakMode = .byTruncatingMiddle
         // Room for the ×: a blank image after the title, so the cell keeps the title out of it — trailing spaces
         // were dropped when a long title got shortened, and it ran under the ×. The same room before keeps it centered.
-        let room = NSImage(size: NSSize(width: 16, height: 1))
-        b.image = room
+        b.image = NSImage(size: NSSize(width: 16, height: 1))
         b.imagePosition = .imageTrailing
-        let pad = NSTextAttachment()
-        (pad.image, pad.bounds) = (room, NSRect(x: 0, y: 0, width: 16, height: 1))
-        let text = NSMutableAttributedString(attachment: pad)
-        let plain = current ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
-        let font = italic ? NSFontManager.shared.convert(plain, toHaveTrait: .italicFontMask) : plain
-        for (n, (lead, title)) in parts.enumerated() {
-            if n > 0 { text.append(NSAttributedString(string: "  │  ", attributes: [.foregroundColor: NSColor.tertiaryLabelColor])) }
-            if let lead { text.append(lead); text.append(NSAttributedString(string: " ")) }
-            text.append(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: current ? NSColor.labelColor : NSColor.secondaryLabelColor]))
-        }
-        text.addAttributes([.paragraphStyle: style], range: NSRange(location: 0, length: text.length))
-        b.attributedTitle = text
+        b.attributedTitle = tabTitle(parts, current: current, italic: italic)
         b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         b.refusesFirstResponder = true
         b.state = current ? .on : .off

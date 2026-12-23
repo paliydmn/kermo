@@ -83,6 +83,10 @@ extension AppDelegate {
                 SettingsRow(title: "Right-click pastes", note: "What's on the clipboard goes to the shell, as in PuTTY; ⇧-right-click in mc, htop and the like",
                             key: "terminalRightClickPaste", control: .toggle(true)),
             ]),
+            ("SSH", [
+                SettingsRow(title: "Reconnect dropped SSH sessions", note: "In a new shell, in the same folder; never by itself to a production or locked server, or as root",
+                            key: "terminalAutoReconnect", control: .toggle(true)),
+            ]),
             ("Other apps", [
                 SettingsRow(title: "Terminal for ⌥⌘T and ⌘↩", key: "terminalBundleID",
                             control: .choice(Self.apps(Self.terminalApps, keeping: defaults.string(forKey: "terminalBundleID"), first: ("Terminal", nil)), segmented: false)),

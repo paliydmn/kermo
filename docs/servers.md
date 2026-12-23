@@ -9,7 +9,7 @@ Connect to a server, save it, lock it and mark it as production. Kermo uses the 
 - **⌃⌘K** opens a server's files in the active panel (SFTP). **⌘K** opens a shell on a server in the terminal (SSH); inside the terminal, ⌘K clears it.
 - Both open a picker. Type `user@host:/path`, `user@host:2222/path` or `sftp://host:2222/path`, or choose a saved server (its LOCKED and PROD chips say which; ⌘E edits it), a recent one or a host from `~/.ssh/config`. ⌃⌘K also takes `smb://`, `nfs://` and `afp://` addresses and mounts them.
 - A panel keeps one connection to its server while it shows it, so opening a folder doesn't start ssh again. After sleep or a network change the next folder connects again.
-- If an SSH tab's session ends, **Server ▸ Reconnect SSH Session** (or the tab's **Reconnect** button, ↩) starts it again. **Server ▸ Disconnect** ends the server's shared connection: its SSH sessions end, its file tabs go back, its tunnels turn off, and a remembered sudo password is forgotten. It asks first while an SSH session is running or a tunnel is listening.
+- If an SSH tab's session ends, **Server ▸ Reconnect SSH Session** (or the tab's **Reconnect** button, ↩) starts it again; one whose connection dropped [comes back by itself](terminal.md#when-a-session-ends), but never to production, as root or to a locked server. **Server ▸ Reconnect All SSH Sessions** starts them all. **Server ▸ Disconnect** ends the server's shared connection: its SSH sessions end, its file tabs go back, its tunnels turn off, and a remembered sudo password is forgotten. It asks first while an SSH session is running or a tunnel is listening.
 
 ## Save a server
 
