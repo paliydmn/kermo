@@ -221,7 +221,7 @@ extension AppDelegate {
         cmd("view.hidden", "Hidden Files", ["cmd+shift+."], menu: "View", group: 3, short: "Hidden Files", aliases: "dotfiles show hidden files Show Hidden Files",
             on: { $0.defaults.bool(forKey: "showHidden") }) { $0.toggleHidden() },
         cmd("view.perms", "Permissions & Owner", [], menu: "View", group: 3, short: "Permissions", aliases: "mode rwx owner group columns Show Permissions & Owner",
-            on: { $0.defaults.bool(forKey: "showPerms") }) {
+            on: { $0.permsShown }) {
             $0.togglePerms()
         },
         cmd("view.refresh", "Refresh", ["cmd+r"], menu: "View", group: 5) { $0.active.reload() },

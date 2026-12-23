@@ -8,7 +8,9 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     private(set) var path: String
     var showHidden: Bool { didSet { applyView(select: currentName) } }
     /// Permissions, Owner and Group columns (View ▸ Permissions & Owner); in a narrow panel they stay longer than Size and Modified.
-    var showPerms = false { didSet { if isViewLoaded { fitColumns() } } }
+    /// The columns not chosen (every panel's: `AppDelegate.hiddenColumns`); a narrow panel leaves out more by itself.
+    var hiddenColumns = PanelViewController.permColumns { didSet { if isViewLoaded { fitColumns() } } }
+    var onHiddenColumns: ((Set<String>) -> Void)?   // the header's menu changed them
     /// Only names git reports as changed (or folders with changes inside). Per panel, kept across folders.
     var gitOnly = false { didSet { applyView(select: currentName) } }
     var inGitRepo: Bool { git != nil }
@@ -481,6 +483,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         table.setDraggingSourceOperationMask([.copy, .move, .generic], forLocal: true)
         table.menu = NSMenu()
         table.menu?.delegate = self
+        table.headerView?.menu = NSMenu()
+        table.headerView?.menu?.delegate = self
 
         systemCorner = table.cornerView
         corner.frame = systemCorner?.frame ?? .zero
@@ -605,7 +609,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     private var header: NSStackView!
     private var footer: NSStackView!
 
-    private static let permColumns: Set<String> = ["mode", "owner", "group"]
+    static let permColumns: Set<String> = ["mode", "owner", "group"]
     /// A server folder's owner and group per name, as its listing printed them (names, or the server's numbers).
     private var remoteOwners: [String: (String, String)] = [:]
 
@@ -628,7 +632,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 if !col.isHidden { room -= col.width + gap }
                 continue
             }
-            if !showPerms && Self.permColumns.contains(col.identifier.rawValue) {
+            if hiddenColumns.contains(col.identifier.rawValue) {
                 col.isHidden = true
                 continue
             }
@@ -3165,6 +3169,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if menu === table.headerView?.menu { return fillColumns(menu) }
         if menu !== table.menu {   // "Open With", opening
             if let openWith { fillOpenWith(menu, for: openWith) }
             return
@@ -3185,6 +3190,18 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             moveCursor(to: r)
         }
         fillMenu(menu, row: r)
+    }
+
+    /// The header's menu: the columns to show or hide, in every panel. Not Name, which stays, nor Git, which comes and
+    /// goes with a work tree; none in a list, whose columns are its own.
+    private func fillColumns(_ menu: NSMenu) {
+        guard list == nil else { return }
+        for c in table.tableColumns where !["name", "git"].contains(c.identifier.rawValue) {
+            let id = c.identifier.rawValue
+            let item = MenuAction.item(c.title) { [weak self] in self.map { $0.onHiddenColumns?($0.hiddenColumns.symmetricDifference([id])) } }
+            item.state = hiddenColumns.contains(id) ? .off : .on
+            menu.addItem(item)
+        }
     }
 
     /// The context menu of `row`'s item; of the folder for ".." and empty space (−1). Each item is a command.

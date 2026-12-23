@@ -666,7 +666,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     // MARK: - Panels (2–4)
 
     func wire(_ panel: PanelViewController) {   // internal: tests wire their panels as the app does
-        panel.showPerms = defaults.bool(forKey: "showPerms")
+        panel.hiddenColumns = hiddenColumns
+        panel.onHiddenColumns = { [unowned self] in hiddenColumns = $0 }
         panel.keyFor = { [unowned self] id in commands.first { $0.id == id }?.keys.first?.display }
         panel.onOpenInOther = { [unowned self, unowned panel] dir, server in   // the active panel's other; from another panel, the active one
             let to = panel === active ? other : active
