@@ -198,7 +198,7 @@ extension AppDelegate {
             Shell.run(command, on: target, in: dir,
                       title: "Extract “\((item.name as NSString).lastPathComponent)” → \(dest) on \(target.host)") { [weak self] status in
                 AuditLog.write(target.asUser, "extract", paths: [file], to: dest, command: command, exit: status)   // ran as the user (ssh)
-                if status != 0, target.sudo { panel.flash("Extracted as you, not root", error: true) }
+                if status != 0, target.sudo { panel.flash("Extract failed: it ran as you, not root", error: true) }
                 for p in self?.panels ?? [] where p.remote?.target.asUser == target.asUser { p.reload() }
             }
         }

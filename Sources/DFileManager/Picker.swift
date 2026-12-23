@@ -301,11 +301,14 @@ final class Picker: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSTableView
         if r == index(at: table.selectedRow) { updateBar() }   // its keys may have changed (a run started on it)
     }
 
-    /// Its rows as they are now (a list that fills in: Quick Open's folder): what's typed and highlighted stay.
+    /// Its rows as they are now (a list that fills in: Quick Open's folder): what's typed and highlighted stay, and
+    /// what's scrolled to, unless rows came above the highlighted one.
     func replace(_ items: [Item]) {
+        let row = table.selectedRow, top = table.visibleRect.origin
         selectID = highlighted?.id
         self.items = items
         filter()
+        if table.selectedRow == row { table.scroll(top) }
     }
 
     func has(_ id: String) -> Bool {

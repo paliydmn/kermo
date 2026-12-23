@@ -34,9 +34,15 @@ public enum ToolExec {
     /// Servers whose `sudo -n` wanted a password this session: their runs go to the wrapper at once, one round trip
     /// instead of two (the wrapper runs with NOPASSWD too, should sudoers change).
     private static let wantPassword = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+    /// The kept password sudo refused there (its hash): given once, not again by the next page that may not ask — a few
+    /// wrong ones can lock the account.
+    private static let refusedKept = OSAllocatedUnfairLock<[String: Int]>(initialState: [:])
     private static func key(_ t: SFTPTarget) -> String { "\(t.host):\(t.port ?? 22)" }
     /// Tests: `t`'s sudo asked afresh.
-    static func forget(_ t: SFTPTarget) { _ = wantPassword.withLock { $0.remove(key(t)) } }
+    static func forget(_ t: SFTPTarget) {
+        _ = wantPassword.withLock { $0.remove(key(t)) }
+        refusedKept.withLock { $0[key(t)] = nil }
+    }
     /// Whether `t`'s sudo wanted a password this session (a `follow` run starts with the wrapper then).
     public static func wantsPassword(_ t: SFTPTarget) -> Bool { wantPassword.withLock { $0.contains(key(t)) } }
     /// `t`'s sudo wanted a password (a long job's start found it).
@@ -120,7 +126,9 @@ public enum ToolExec {
             var wrong = false, said = ""
             for _ in 0..<3 {
                 if cancel.isCancelled { throw CancellationError() }
-                guard let password = env[SFTP.keptSudo] == nil ? SFTP.sudoPassword?(t, wrong) : wrong ? nil : SFTP.sudoPasswordKept?(t) else { throw NoPassword() }
+                let kept = env[SFTP.keptSudo] != nil
+                guard let password = kept ? SFTP.sudoPasswordKept?(t) : SFTP.sudoPassword?(t, wrong),
+                      !kept || refusedKept.withLock({ $0[key(t)] }) != password.hashValue else { throw NoPassword() }
                 guard !password.contains(where: \.isNewline) else { wrong = true; continue }   // sudo reads one line
                 var r = try once(p, on: t, password: password, timeout: timeout, cancel: cancel, env: env, command: command)
                 r.password = password
@@ -132,6 +140,7 @@ public enum ToolExec {
                 if r.errors.contains("invalid option") { throw SudoServer.noStdinPassword(t, path: nil) }   // sudo-rs before 0.2.13: no -p
                 // It took the password but won't run a shell for this user: asking again won't help.
                 if SudoServer.notAllowedTexts.contains(where: r.errors.contains) { throw SFTPError(message: "sudo on \(t.host) refused: " + r.errors) }
+                if kept { refusedKept.withLock { $0[key(t)] = password.hashValue } }
                 (wrong, said) = (true, r.errors)   // no marker (exit 97), or sudo's own "try again"
             }
             throw SFTPError(message: "sudo on \(t.host) refused the password 3 times" + (said.isEmpty ? "." : ": " + said))

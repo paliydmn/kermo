@@ -127,6 +127,7 @@ extension ServerLockTests {
         let first = try await page()
         await toolsUntil { !first.askSudo.isHidden }
         #expect(!first.askSudo.isHidden && first.line.isHidden && asked == 0)
+        #expect(app.tools.versions.keys.filter { $0.hasSuffix(" fail2ban") }.isEmpty, "its version wasn't asked: not known")
         press(first.askSudo)
         #expect(first.askSudo.isHidden)
         await toolsUntil { first.line.stringValue.hasPrefix("jails: sshd") }

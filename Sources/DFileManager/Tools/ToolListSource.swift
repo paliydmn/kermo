@@ -191,7 +191,7 @@ final class ToolListSource: ListSource {
                 throw Failed(message: "\(title) on \(server): the output didn't match — " + String((records.unmatched.first { !$0.isEmpty } ?? "").prefix(100)), output: output)   // a JSON line may hold every command line
             }
             let now = Date().addingTimeInterval(skew ?? 0)   // `ago` by the server's clock
-            let read = Read(rows: records.rows.map { var r = list.view.row($0, scope, now: now); r.above = above; return r }, total: records.total, vars: vars)
+            let read = Read(rows: records.rows.map { var r = list.view.row($0, scope, now: now); r.above = above; return r }, total: records.total, vars: vars, noPassword: noPassword)
             return header ? note(read, said: said, total: records.rows.count, skew: skew) : read
         }
 
@@ -210,7 +210,7 @@ final class ToolListSource: ListSource {
             var read = read, notes = [said.first ?? nil].compactMap { $0 }
             if read.total > shown { notes.append(Self.cut(shown, of: read.total, by: list?.parse.sort, columns: list?.view.columns)) }
             if let skew, abs(skew) > 60 { notes.append("⚠ the server's clock is \(Int(abs(skew) / 60)) min \(skew > 0 ? "ahead" : "behind")") }
-            if let v = tool.preset.version, !versionKnown, said.count > 1 {
+            if let v = tool.preset.version, !versionKnown, !read.noPassword, said.count > 1 {   // without the password it wasn't asked: next time
                 let found = said[1].flatMap(v.found)
                 read.version = .some(found.flatMap { v.tested($0) == false ? "⚠ \(tool.preset.tool ?? tool.preset.title) \($0) is outside what this tool was tested with (\(v.tested ?? ""))" : nil })
             }

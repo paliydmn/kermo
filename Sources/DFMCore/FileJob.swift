@@ -143,6 +143,8 @@ public final class FileJob: @unchecked Sendable {
     /// Set once the totals are known: `waitWhilePaused` takes it and looks at the room, on the worker's own thread — so
     /// the question holds the copy by itself, whatever Pause says.
     private var roomDue: (@Sendable () -> Int64?)?
+    /// The file being copied on this Mac, on the worker's thread: macOS takes its whole size from what's free as it begins.
+    private var partial: String?
     /// Tests: what's free where a job writes, and whether a volume makes copies that take no room (APFS).
     var freeAt: @Sendable (TransferFS, _ dir: String) -> Int64? = { $0.room($1) }
     var clones: @Sendable (_ dir: String) -> Bool = {
@@ -498,6 +500,8 @@ public final class FileJob: @unchecked Sendable {
         func unlock() { if locked { lchflags(target, 0) } }
 
         update { $0.currentSize = size }
+        partial = target
+        defer { partial = nil }
         let ok = attempt(src) {
             let state = copyfile_state_alloc()
             defer { copyfile_state_free(state) }
@@ -567,7 +571,8 @@ public final class FileJob: @unchecked Sendable {
     /// The totals are known; with `roomIn`, the worker looks at its next stop whether what's left fits in that folder.
     func counted(_ files: Int, _ bytes: Int64, _ fs: TransferFS, roomIn dir: String?) {
         lock.withLock {
-            (_progress.totalFiles, _progress.totalBytes, _progress.counting, _progress.state) = (files, bytes, false, .running)
+            (_progress.totalFiles, _progress.totalBytes, _progress.counting) = (files, bytes, false)
+            if _progress.state == .scanning { _progress.state = .running }   // not one that ended meanwhile
             if let dir { roomDue = { [freeAt] in freeAt(fs, dir) } }
         }
     }
@@ -575,7 +580,9 @@ public final class FileJob: @unchecked Sendable {
     /// Asks if what's still to write is more than what's free now. Not refused: Skip and Replace may make it fit. An
     /// unknown room isn't asked about. Cancel leaves what's copied whole, as ever, and nothing half-written.
     private func askRoom(_ free: () -> Int64?) {
-        let p = progress, need = p.totalBytes - p.doneBytes
+        // Of the file under way, all that its partial holds or has reserved is out of `free` already.
+        let p = progress, held = partial.flatMap(Self.lstat).map { Int64($0.st_blocks) * 512 } ?? 0
+        let need = p.totalBytes - p.doneBytes + p.currentDone - max(held, p.currentDone)
         guard need > 0, let resolveRoom, let free = free(), need > free, !isCancelled else { return }
         if !resolveRoom(need, free) { cancel() }
     }

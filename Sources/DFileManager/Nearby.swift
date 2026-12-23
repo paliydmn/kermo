@@ -153,9 +153,10 @@ private final class Bonjour {
     final class Op {
         weak var owner: Bonjour?
         var find: NearbyFind
-        var ref: DNSServiceRef?
         init(_ owner: Bonjour, _ find: NearbyFind) { (self.owner, self.find) = (owner, find) }
     }
+    /// One socket for all of it, whatever announces itself: each operation is on it, and ends with it.
+    private var connection: DNSServiceRef?
     private var ops: [Op] = []
     private var seen = Set<String>()
     private let got: @MainActor (Nearby.Event) -> Void
@@ -164,38 +165,37 @@ private final class Bonjour {
     init(_ got: @escaping @MainActor (Nearby.Event) -> Void) { self.got = got }
 
     func stop() {
-        for op in ops { op.ref.map(DNSServiceRefDeallocate) }
-        ops = []
+        connection.map(DNSServiceRefDeallocate)
+        (connection, ops) = (nil, [])
     }
 
     func start(_ types: [String]) {
-        for t in types {
-            let err = begin(Op(self, NearbyFind(name: "", host: "", port: 0, mount: t == "_smb._tcp"))) { ref, op in
-                DNSServiceBrowse(ref, 0, 0, t, "local.", { _, flags, _, err, name, type, domain, op in
+        var err = DNSServiceCreateConnection(&connection)
+        if err == 0 { err = DNSServiceSetDispatchQueue(connection, .main) }
+        for t in types where err == 0 {
+            err = begin(Op(self, NearbyFind(name: "", host: "", port: 0, mount: t == "_smb._tcp"))) { ref, op in
+                DNSServiceBrowse(ref, Self.shared, 0, t, "local.", { _, flags, _, err, name, type, domain, op in
                     guard let op, err != 0 || flags & DNSServiceFlags(kDNSServiceFlagsAdd) != 0 else { return }
                     let me = Unmanaged<Op>.fromOpaque(op).takeUnretainedValue()
                     let (name, type, domain) = (name.map { String(cString: $0) } ?? "", type.map { String(cString: $0) } ?? "", domain.map { String(cString: $0) } ?? "")
                     MainActor.assumeIsolated { err != 0 ? me.owner?.got(.failed(err)) : me.owner?.resolve(name, type, domain, me.find.mount) }
                 }, op)
             }
-            if err != 0 { DispatchQueue.main.async { [weak self] in self?.got(.failed(err)) } }   // after `browse` has returned
         }
+        if err != 0 { DispatchQueue.main.async { [weak self] in self?.got(.failed(err)) } }   // after `browse` has returned
     }
+    private static let shared = DNSServiceFlags(kDNSServiceFlagsShareConnection)
 
     private func begin(_ op: Op, _ call: (UnsafeMutablePointer<DNSServiceRef?>, UnsafeMutableRawPointer) -> DNSServiceErrorType) -> DNSServiceErrorType {
-        guard ops.count < 500 else { return 0 }   // a flood of announcements
-        var ref: DNSServiceRef?
-        let err = call(&ref, Unmanaged.passUnretained(op).toOpaque())
-        guard err == 0, let ref else { return err }
-        op.ref = ref
+        guard ops.count < 500, var ref = connection.map(Optional.some) else { return 0 }   // a flood of announcements; stopped
         ops.append(op)
-        return DNSServiceSetDispatchQueue(ref, .main)
+        return call(&ref, Unmanaged.passUnretained(op).toOpaque())
     }
 
     private func resolve(_ name: String, _ type: String, _ domain: String, _ mount: Bool) {
         guard seen.insert(type + name).inserted else { return }   // the same on Wi-Fi and Ethernet
         _ = begin(Op(self, NearbyFind(name: name, host: "", port: 0, mount: mount))) { ref, op in
-            DNSServiceResolve(ref, 0, 0, name, type, domain, { _, _, _, err, _, host, port, _, _, op in
+            DNSServiceResolve(ref, Self.shared, 0, name, type, domain, { _, _, _, err, _, host, port, _, _, op in
                 guard let op, err == 0, let host else { return }
                 let me = Unmanaged<Op>.fromOpaque(op).takeUnretainedValue()
                 let h = String(cString: host), port = Int(UInt16(bigEndian: port))
@@ -209,7 +209,7 @@ private final class Bonjour {
         (op.find.host, op.find.port) = (host, port)
         guard op.find.address != nil else { return }
         _ = begin(Op(self, op.find)) { ref, op in
-            DNSServiceGetAddrInfo(ref, 0, 0, DNSServiceProtocol(kDNSServiceProtocol_IPv4 | kDNSServiceProtocol_IPv6), host, { _, flags, _, err, _, sa, _, op in
+            DNSServiceGetAddrInfo(ref, Self.shared, 0, DNSServiceProtocol(kDNSServiceProtocol_IPv4 | kDNSServiceProtocol_IPv6), host, { _, flags, _, err, _, sa, _, op in
                 guard let op, err == 0, let sa, flags & DNSServiceFlags(kDNSServiceFlagsAdd) != 0 else { return }
                 var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                 guard getnameinfo(sa, socklen_t(sa.pointee.sa_len), &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST) == 0 else { return }

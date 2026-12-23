@@ -68,6 +68,29 @@ private func roomJob(_ d: String, _ kind: FileJob.Kind = .copy, free: Int64?, cl
     #expect(names(d + "/dst") == ["a"] && FileJob.lstat(d + "/dst/a")?.st_size == 1000)
 }
 
+private let elsewhere = "/private/tmp"
+private let twoVolumes = FileJob.lstat(elsewhere)?.st_dev != FileJob.lstat((NSTemporaryDirectory() as NSString).resolvingSymlinksInPath)?.st_dev
+
+/// macOS reserves a file's whole size as it begins: known in the middle of one, the size to go isn't counted against
+/// what's free twice. (Paused in the file, so the count comes in there; past it already, the copy just ends.)
+@Test(.enabled(if: twoVolumes), .timeLimit(.minutes(1))) func aFileUnderWayHasItsRoomAlready() throws {
+    let d = try roomTree(), from = elsewhere + "/k7big-" + UUID().uuidString, asked = Locked<[[Int64]]>([]), size = 48 << 20
+    defer { for p in [d, from] { try? FileManager.default.removeItem(atPath: p) } }
+    try FileManager.default.createDirectory(atPath: from, withIntermediateDirectories: true)
+    try Data(count: size).write(to: URL(fileURLWithPath: from + "/big"))
+    let job = FileJob(.copy, sources: [from + "/big", d + "/src/a"], destDir: d + "/dst")
+    job.countWhileCopying = true
+    job.clones = { _ in false }
+    job.beforeCounting = { [unowned job] in
+        while job.progress.doneBytes == 0 { usleep(20) }
+        job.isPaused = true
+    }
+    job.freeAt = { [unowned job] _, _ in job.isPaused = false; return 100_000 }   // what's left once "big" has its own
+    job.resolveRoom = { need, free in asked.update { $0.append([need, free]) }; return false }
+    job.run()
+    #expect(asked.value.isEmpty && job.progress.state == .done && names(d + "/dst") == ["a", "big"], "\(asked.value)")
+}
+
 /// Pause doesn't answer the question, and the answer doesn't end the pause; a cancel while it's asked wins over Copy Anyway.
 @Test(.timeLimit(.minutes(1))) func roomPauseAndCancelKeepApart() throws {
     let d = try roomTree(), asked = Locked<[[Int64]]>([])
@@ -144,6 +167,10 @@ private func roomJob(_ d: String, _ kind: FileJob.Kind = .copy, free: Int64?, cl
     #expect(n == 3, "a new gate")
     fails(gate, refused, after: 5, up: true, logins: &n)
     #expect(n == 4, "connected meanwhile: gone on")
+
+    try gate.pass(since: Date().addingTimeInterval(5), up: { true }) {}
+    fails(gate, refused, after: 6, logins: &n)
+    #expect(n == 5, "a login that worked ends the quiet")
 
     let (net, down) = (LoginGate(), SFTPError(message: "ssh: connect to host web port 22: Operation timed out", connection: true))
     var m = 0

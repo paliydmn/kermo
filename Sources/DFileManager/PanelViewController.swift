@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 final class PanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate, TabStripHost {
     private(set) var path: String
     var showHidden: Bool { didSet { applyView(select: currentName) } }
-    /// Permissions, Owner and Group columns (View ▸ Permissions & Owner); in a narrow panel they stay longer than Size and Modified.
-    /// The columns not chosen (every panel's: `AppDelegate.hiddenColumns`); a narrow panel leaves out more by itself.
+    /// The columns not chosen (every panel's: `AppDelegate.hiddenColumns`); a narrow panel leaves out more by itself,
+    /// Permissions, Owner and Group last.
     var hiddenColumns = PanelViewController.permColumns { didSet { if isViewLoaded { fitColumns() } } }
     var onHiddenColumns: ((Set<String>) -> Void)?   // the header's menu changed them
     /// Only names git reports as changed (or folders with changes inside). Per panel, kept across folders.
@@ -3227,7 +3227,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         add("Get Info", "file.info")
         add("Reveal in Finder", "file.reveal")
         add("Share…", "file.share")
-        if remote != nil || archive != nil { menu.items.last?.action = nil }   // greyed: nothing of this Mac's to share
+        if !canShare { menu.items.last?.action = nil }   // greyed: nothing of this Mac's to share
         add("Open in Terminal", "file.terminal")
         let run = Self.runItems(self, it)
         if !run.isEmpty { menu.addItem(.separator()) }
@@ -3303,6 +3303,9 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         defer { forFolder = false }
         onCommand?(sender.representedObject as! String)
     }
+
+    /// `targetURLs` has something, without making each: a menu asks as it opens.
+    var canShare: Bool { archive == nil && remote == nil && (!marked.isEmpty || cursorURL != nil) }
 
     /// macOS's list of ways to share the marked files, at the cursor: what's sent, and where, is chosen there.
     func share() {

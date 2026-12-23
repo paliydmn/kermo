@@ -11,11 +11,11 @@ Where Kermo keeps its settings, the formats of the files you can edit, and the `
 | Tab | What's there |
 |---|---|
 | General | A [new editor document from any app](viewer-editor.md#from-any-app) (`editorHotKey`: **Record…**, off at first); open Kermo at login (as macOS has it: System Settings ▸ General ▸ Login Items); Show hidden files (`showHidden`); Dates: `Today 13:33` or `2026-10-27 13:33` (`isoDates`); Check for updates once a day (`updateCheckOff`); install the `kermo` command |
-| Appearance | The themes, each with a preview: a click uses it (`theme`; **View ▸ Theme…** previews them as you move through the list); Permissions & Owner columns (`showPerms`; a right-click on a panel's column headers chooses [each column](files.md#tags-info-and-permissions)); how long to hold a modifier before the key bar shows its keys (`keyBarHoldDelay`) |
+| Appearance | The themes, each with a preview: a click uses it (`theme`; **View ▸ Theme…** previews them as you move through the list); Permissions & Owner columns (`hiddenColumns`: a right-click on a panel's column headers chooses [each column](files.md#tags-info-and-permissions)); how long to hold a modifier before the key bar shows its keys (`keyBarHoldDelay`) |
 | Keys | Every command with its keys; see [Keymap](#keymap) |
 | Terminal | Font and size (`terminalFont`, `terminalFontSize`); the drawer's height (`terminalDrawerHeight`, by dragging its line); Option is Meta (`terminalOptionIsMeta`); Selecting text copies it and Right-click pastes (`terminalCopyOnSelect`, `terminalRightClickPaste`: both use the clipboard); Reconnect dropped SSH sessions (`terminalAutoReconnect`); the app for ⌥⌘T and ⌘↩ (`terminalBundleID`) |
 | Editor & Viewer | The editor for files on this Mac (`editorBundleID`); End with a newline (`editorFinalNewline`); the editor's text size (`editorFontSize`), Wrap lines (`editorWrap`), Show invisibles (`editorInvisibles`); Line numbers (`viewerLineNumbers`); the tool that compares files (`diffCommand`) |
-| Servers & Safety | Keep a production log (`auditLog`) and Show it; Keep earlier versions of saved server files (`serverHistory`); Checks before saving (**Edit…**); **Edit SSH Config…**; how long the sudo password is kept |
+| Servers & Safety | Keep a production log (`auditLog`) and Show it; Keep earlier versions of saved server files (`serverHistory`); Checks before saving (**Edit…**); **Edit SSH Config…**; Find [computers nearby](servers.md#connect) (`findNearby`); how long the sudo password is kept |
 | Monitor | Whether macOS lets Kermo [notify](tools.md#notifications) and **Open System Settings**; a command to run on critical alerts (`onAlert`) and **Send Test**; keep this Mac awake on power while something is watched (`monitorKeepAwake`); watch three times less often on battery (`monitorSlowOnBattery`). Thresholds are in the Tools window |
 | AI | [Your own AI](ai.md#your-own-ai): the provider (`aiProvider`), its address (`aiAddress`), the API key (in the Keychain, never a `defaults` key), the model (`aiModel`) and **Test**; what the chat sends from production servers (`aiProduction`); what a chat may spend (`aiChatLimit`); whether chats are kept on this Mac (`aiKeepChats`); the ✨ Explain buttons (`aiHints`); allow agents in Kermo's terminal (`aiMCP`): see [AI: chat and agents](ai.md) |
 | Advanced | **Edit…** for `keymap.json`, `usermenu.json`, `validators.json` and `filters.json`; **Open** the config folder; **Reload Config** |
@@ -91,7 +91,7 @@ Set an option in [Settings](#settings), or with `defaults write com.dmn.dfileman
 | Key | Value | Default | Effect |
 |---|---|---|---|
 | `isoDates` | `-bool` | `false` | `true`: the Modified column always shows `2026-10-25 13:33`, not "Today 13:33", "Oct 14 13:32" or "2024-03-01" ([Modified column](files.md#sizes-hidden-files-and-sort)) |
-| `findNearby` | `-bool` | not set | `true`, set by **Find Computers Nearby…**: the Connect pickers look for [computers nearby](servers.md#connect) while they're open |
+| `findNearby` | `-bool` | `false` | `true` (also set by **Find Computers Nearby…**): the Connect pickers look for [computers nearby](servers.md#connect) while they're open |
 | `keyBarHoldDelay` | seconds | 0.12 | How long to hold a modifier before the [key bar](window.md#key-bar) shows its shortcuts |
 | `terminalFont` | font name | SF Mono | Font of the [terminal](terminal.md#options) |
 | `terminalFontSize` | points | 13 | Its size, 9–36 (⌘+ / ⌘− save it) |

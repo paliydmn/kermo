@@ -185,7 +185,7 @@ final class LoginGate: @unchecked Sendable {
     func pass(since came: Date, up: () -> Bool = { false }, _ login: () throws -> Void) throws {
         try lock.withLock {
             if let f = failed, f.at > came || Self.refused(f.error) && came.timeIntervalSince(f.at) < Self.quiet && !up() { throw f.error }
-            do { try login() } catch {
+            do { try login(); failed = nil } catch {
                 failed = (Date(), error)
                 throw error
             }

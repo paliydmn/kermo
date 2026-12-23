@@ -1674,7 +1674,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             if let a = Self.titled(c, list.actions) { item.title = a.title }
             else if !Self.runsInList(id) { return false }
         }
-        if id == "file.share", activePanel?.targetURLs.isEmpty != false { return false }   // a server's, an archive's
+        if id == "file.share", activePanel?.canShare != true { return false }   // a server's, an archive's
         return Self.appWide.contains(id) || NSApp.keyWindow === window && canRun(id)
     }
 
