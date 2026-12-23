@@ -300,7 +300,7 @@ extension ServerLockTests {
         await log.run(false)?.value
         await toolsUntil { NSApp.windows.contains { $0.title == "fail2ban Log — localhost" && (($0.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").contains("Ban 203.0.113.7") } }
         let w = try #require(NSApp.windows.first { $0.title == "fail2ban Log — localhost" })
-        #expect(((w.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").hasPrefix("2026-10-30 10:00:00,123 fail2ban.actions"))
+        #expect(((w.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").hasPrefix("2026-10-30 10:00:00,123 fail2ban.actions") == true)
         w.close()
     }
 }

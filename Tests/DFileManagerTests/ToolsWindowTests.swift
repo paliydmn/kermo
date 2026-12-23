@@ -254,7 +254,7 @@ extension ServerLockTests {
         press(buttons(page.body).first)   // a one-command tool's output: a window of its own
         await toolsUntil { NSApp.windows.contains { $0.title == "Greet — localhost" && $0.isVisible } }
         let w = try #require(NSApp.windows.first { $0.title == "Greet — localhost" })
-        #expect(((w.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").hasPrefix("hi kermo"))
+        #expect(((w.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").hasPrefix("hi kermo") == true)
         w.close()
     }
 

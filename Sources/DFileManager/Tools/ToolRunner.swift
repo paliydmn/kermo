@@ -475,7 +475,7 @@ final class ToolRunner {
         if a.run.command != nil || a.run.script != nil {
             do {
                 if a.spec.output == .terminal { willRun = try ToolPayload.terminal(a.run, in: p, scope: scope, scripts: tool.scripts).willRun }
-                else { (payload, willRun) = try ToolPayload.of(a.run, in: p, scope: scope, scripts: tool.scripts, secret: secret, text: text) }
+                else { (payload, willRun) = try ToolPayload.of(a.run, in: p, scope: scope, scripts: tool.scripts, secret: secret, text: text, sudoProgram: Self.sudoProgram) }
                 if let job {
                     let detached = try ToolPayload.of(a.run, in: p, scope: scope, scripts: tool.scripts, secret: secret, detached: true).payload
                     payload = ToolLong.start(detached, id: job, root: sudo ? .noPassword : .none, sudoProgram: Self.sudoProgram)

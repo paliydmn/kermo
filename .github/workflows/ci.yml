@@ -28,7 +28,8 @@ jobs:
       - run: swift build --build-tests   # the tests' 10 minutes below are for tests, not their build
       # The tests' files in a folder with no link on its path, as test.sh's disks are: /var/folders is /private/var/…
       # to a shell or git and /var/… to resolvingSymlinksInPath, and tests comparing the two failed.
-      - run: echo "DFM_TEST_TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      # And not in the home folder, as $RUNNER_TEMP is: Kermo says ~ there, and tests looking for the whole path failed.
+      - run: mkdir /Users/Shared/dfm-tests && echo "DFM_TEST_TMP=/Users/Shared/dfm-tests" >> "$GITHUB_ENV"
       # A run still going after 10 minutes is stuck: the test process's stacks go to the log (they name the test and
       # the line it waits on), then it's stopped.
       - name: Core tests
@@ -42,8 +43,8 @@ jobs:
           kill $w 2>/dev/null || true
           exit $s
       # The app's tests want a window server, the Keychain and an idle machine: their result is shown, not required.
-      # In a session of their own: a signal to the tests' process group can't reach the runner (runs ended mid-way, exit 0,
-      # no summary). A run with no summary fails and names the tests that started and never ended.
+      # In a session of their own: a signal to the tests' process group can't reach the runner.
+      # A run with no summary (one ended mid-way with exit 0: see Wait.swift) fails and names the tests that started and never ended.
       - name: App tests
         continue-on-error: true
         timeout-minutes: 25

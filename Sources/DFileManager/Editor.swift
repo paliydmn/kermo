@@ -607,10 +607,10 @@ final class Editor: NSObject, NSTextViewDelegate, NSMenuItemValidation {
     nonisolated static func sweepSaves(in dir: String, prefix: String = ".dfm-save-") {
         let cutoff = Date().timeIntervalSince1970 - 86_400
         for name in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where name.hasPrefix(prefix) {
-            let made = name.dropFirst(prefix.count).split(separator: "-", maxSplits: 1).first.flatMap { Double($0) } ?? 0
+            let made = name.dropFirst(prefix.count).split(separator: "-", maxSplits: 1).first.flatMap { Int($0) } ?? 0   // not Double: a UUID's "180859E4" would be a time to come
             let path = (dir as NSString).appendingPathComponent(name)
             var st = stat()
-            guard made < cutoff, lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFREG, Double(st.st_mtimespec.tv_sec) < cutoff else { continue }
+            guard Double(made) < cutoff, lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFREG, Double(st.st_mtimespec.tv_sec) < cutoff else { continue }
             lchflags(path, 0)   // a locked original's uchg came along
             unlink(path)
         }

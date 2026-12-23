@@ -70,7 +70,7 @@ extension ServerLockTests {
         _ = (item.target as? NSObject)?.perform(item.action, with: item)
         await toolsUntil { NSApp.windows.contains { $0.title == "Hello — localhost" && $0.isVisible } }
         let w = try #require(NSApp.windows.first { $0.title == "Hello — localhost" })
-        #expect(((w.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").hasPrefix("hello from localhost"))
+        #expect(((w.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").hasPrefix("hello from localhost") == true)
         w.close()
     }
 
@@ -111,7 +111,7 @@ extension ServerLockTests {
         _ = (item.target as? NSObject)?.perform(item.action, with: item)
         await toolsUntil { NSApp.windows.contains { $0.title == "Hello — localhost" } }
         let w = try #require(NSApp.windows.first { $0.title == "Hello — localhost" })
-        #expect(((w.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").hasPrefix("hello from localhost"))
+        #expect(((w.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").hasPrefix("hello from localhost") == true)
         w.close()
         await toolsUntil { FileManager.default.fileExists(atPath: own + "/trust.json") }
         #expect(try String(contentsOfFile: own + "/trust.json", encoding: .utf8).contains(hello.hash) && app.tools.tools.contains { $0.preset.id == "hello" })
