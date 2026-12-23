@@ -138,7 +138,8 @@ final class Nearby {
         case .looking: return asked ? item("Looking for computers nearby…", "", "Find", busy: true) {} : nil
         case .failed(Int32(kDNSServiceErr_PolicyDenied)):
             return item("Local Network is off for Kermo", "System Settings ▸ Privacy & Security ▸ Local Network", "Open Settings", stays: false) {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!)
+                // No address of its own opens the Local Network list (macOS 27): the row says where it is.
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")!)
             }
         case .failed(let e): return item("Couldn't look for computers nearby", "error \(e)", "Try Again") { [weak self] in self?.ask() }
         }

@@ -36,6 +36,7 @@ Release:
 - Opening a server's page in the Tools window no longer brings up a sudo password question by itself: a button there says the password is needed.
 - A root panel says that a search, and an archive that failed, ran as you and not as root. → [Root panel](docs/root-panel.md#what-runs-as-root)
 - A path that isn't there no longer marks its server with a red ◆.
+- A panel's last column is no longer cut off when more columns show than fit: Name gives way. → [Tags, Info and permissions](docs/files.md#tags-info-and-permissions)
 - In ⇧⌘P and the other lists ↩, the arrows and typing work after a click on a row; ⌘G works in the terminal's find field.
 
 ## [2.5.1] - 2026-12-16

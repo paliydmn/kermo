@@ -369,3 +369,29 @@ extension ServerLockTests {
         #expect(!AppDelegate.runsInList("file.share"))
     }
 }
+
+/// Whatever is ticked, before the panel shows or after, and however wide it is: no column past its edge — Name gives way.
+@MainActor @Test(arguments: [true, false]) func noColumnEndsPastThePanelsEdge(_ before: Bool) throws {
+    let d = try folder()
+    defer { try? FileManager.default.removeItem(atPath: d) }
+    let panel = PanelViewController(tabs: [d], index: 0, showHidden: false)
+    if before { panel.hiddenColumns = [] }
+    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 495, height: 400), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    w.isReleasedWhenClosed = false
+    w.contentViewController = panel
+    defer { panel.shutdown(); w.close() }
+    func check(_ width: CGFloat, _ what: String) {
+        w.setContentSize(NSSize(width: width, height: 400))
+        w.contentView!.layoutSubtreeIfNeeded()
+        let shown = panel.table.tableColumns.indices.filter { !panel.table.tableColumns[$0].isHidden }
+        let end = panel.table.rect(ofColumn: shown.last!).maxX, room = panel.table.enclosingScrollView!.contentSize.width
+        #expect(end <= room + 1 && panel.table.tableColumns[0].width >= 100, "\(what) at \(width): \(end) in \(room), Name \(panel.table.tableColumns[0].width)")
+    }
+    check(495, "first")
+    panel.hiddenColumns = []
+    for width in [495.0, 700, 420, 300, 495, 900, 560] { check(width, "all") }
+    panel.hiddenColumns = ["size", "owner"]
+    check(495, "some")
+    panel.hiddenColumns = []
+    check(495, "all again")
+}

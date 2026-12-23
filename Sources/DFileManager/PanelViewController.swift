@@ -439,7 +439,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         // Name starts narrow: a table wider than its clip view at first layout never tracks the panel's width, so
         // Size and Modified would stay cut off in a narrow panel. Name grows to fill (firstColumnOnlyAutoresizingStyle).
         for (id, title, width) in [("name", "Name", 60.0), ("git", "Git", 26), ("size", "Size", 80), ("mtime", "Modified", 125),
-                                   ("mode", "Permissions", 72), ("owner", "Owner", 60), ("group", "Group", 60)] {
+                                   ("mode", "Permissions", 84), ("owner", "Owner", 60), ("group", "Group", 60)] {
             let col = NSTableColumn(identifier: .init(id))
             col.headerCell = PanelHeaderCell()
             col.title = title
@@ -627,6 +627,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         // Asked for, the permission columns keep their room before Size and Modified.
         let (perms, rest) = (table.tableColumns.filter { Self.permColumns.contains($0.identifier.rawValue) },
                              table.tableColumns.filter { !Self.permColumns.contains($0.identifier.rawValue) })
+        var changed = false
         for col in perms + rest where col.identifier.rawValue != "name" {
             if col.identifier.rawValue == "git" {   // shown by git status, not by width
                 if !col.isHidden { room -= col.width + gap }
@@ -637,8 +638,12 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 continue
             }
             room -= col.width + gap
-            if col.isHidden != (room < 0) { col.isHidden = room < 0 }
+            if col.isHidden != (room < 0) { (col.isHidden, changed) = (room < 0, true) }
         }
+        // With a column come or gone the table can stay wider than the panel, and it doesn't shrink by itself: Name gives way.
+        guard changed, let name = table.tableColumns.first, let last = table.tableColumns.lastIndex(where: { !$0.isHidden }) else { return }
+        let over = table.rect(ofColumn: last).maxX - scroll.contentSize.width
+        if over > 0 { name.width = max(100, name.width - over) }
     }
 
     override func viewDidLoad() {
