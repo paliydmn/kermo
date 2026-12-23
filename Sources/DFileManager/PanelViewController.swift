@@ -682,7 +682,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         loadGen += 1
         connecting = nil   // a pending server listing is dropped too
         let gen = loadGen
-        leaving = newPath != path || remote != nil ? gen : nil
+        leaving = newPath != path || remote != nil || keep != nil ? gen : nil
+        let stops = leaving != nil && keep == nil ? " ⎋ cancels" : ""   // a tab's: the rows shown are the tab before's
         let started = Date()
         // Set before the sort: the rows come from it (`sortedAll`), and the resolve after finds nothing to change.
         let linkDirs = newPath == path && watcher != nil ? Set(all.filter(\.linkDir).map(\.name)) : []
@@ -691,7 +692,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, gen == self.loadGen, self.loadedGen < gen else { return }
-                self.busyMessage = "Loading \((newPath as NSString).abbreviatingWithTildeInPath)…"
+                self.busyMessage = "Loading \((newPath as NSString).abbreviatingWithTildeInPath)…" + stops
             }
         }
         Task { [weak self] in
@@ -711,7 +712,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 same = await Blocking.run(.userInitiated) { r.0 == shown && zip(r.0, shown).allSatisfy { $0.name.utf8.elementsEqual($1.name.utf8) } }
             }
             guard let self, gen == loadGen else { return }
-            arrived(result)
+            arrived()
             // A tab switched to (`loadTab`), its folder gone: the rows shown are the tab before's — not taken as this one's (D-238).
             let tabsOwn = tabLoad == newPath && parked == nil && !all.isEmpty   // from an empty one: home, as a tab with nothing shown
             tabLoad = nil
@@ -787,8 +788,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             case .failure(let error):
                 NSSound.beep()
                 if newPath == plainFolder && all.isEmpty { loadError = error.localizedDescription }   // nothing of it shown: the middle says so too
-                statusLabel.stringValue = "\((newPath as NSString).abbreviatingWithTildeInPath): \(error.localizedDescription)"
-                statusError = true
+                flash("\((newPath as NSString).abbreviatingWithTildeInPath): \(error.localizedDescription)", error: true)
                 if (error as? POSIXError)?.code == .ENOENT { onGone?(newPath) }
                 if (newPath == plainFolder && hasParent && history == .none && !all.isEmpty) || tabsOwn {
                     // The folder shown vanished or became unreadable: up to the nearest one still there — its parent
@@ -835,8 +835,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     }
 
     /// Search results and archives stay as they are: re-listing `path` would replace them with the folder. On the way
-    /// elsewhere nothing is re-listed (a busy folder, a copy's end dropped the move) unless that fails; `asked`: by ⌘R,
-    /// which drops a move that hangs.
+    /// elsewhere it waits till the panel is there (a busy folder, a copy's end dropped the move); `asked`: by ⌘R, at once.
     func reload(select: String? = nil, asked: Bool = false) {
         guard showing.isFolderListing else { return }   // a list: ⌘R reads it (`readList`)
         if leaving == loadGen, !asked { missed = true; return }
@@ -846,10 +845,11 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         navigate(to: path, select: select, history: .none)
     }
 
-    /// A listing is back: the re-list that waited for it is due if the panel stays where it was.
-    private func arrived<T>(_ result: Result<T, Error>) {
+    /// A listing is back, or stopped: the re-list that waited for it is due, wherever the panel is now (what it waited
+    /// for, a copy's end say, may be of the new place, read a moment too early).
+    private func arrived() {
         leaving = nil
-        if missed, case .failure = result { scheduleReload() }
+        if missed { scheduleReload() }
         missed = false
     }
 
@@ -1231,8 +1231,17 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     /// Runs `work` off the main thread with `message` and a spinner in the status line; ⎋ cancels it (`work` gets
     /// the flag). Cancelled, it comes back as `CancellationError`, whatever `work` threw.
-    /// ⎋: stops a server listing being made and every `busy` wait.
+    /// Going to a folder that takes its time (a share that stopped answering hangs for good), and the status line says so.
+    private var stopsMove: Bool { leaving == loadGen && remoteFlag == nil && busyMessage?.hasSuffix(" ⎋ cancels") == true }
+
+    /// ⎋: stops a server listing being made and every `busy` wait; or the panel stays where it is.
     func cancelBusy() {
+        if stopsMove, busyOps.isEmpty {
+            loadGen += 1   // its listing doesn't land when it comes
+            loadedGen = loadGen
+            busyMessage = nil
+            return arrived()
+        }
         remoteFlag?.cancel()
         busyOps.forEach { $0.flag.cancel() }
         if let l = list, remoteFlag != nil {   // a list's read: done waiting now (a login or Touch ID may go on by itself)
@@ -1417,7 +1426,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         case (119, []): moveCursor(to: table.numberOfRows - 1)           // End
         case (116, []): moveCursor(to: table.selectedRow - pageRows)     // PgUp
         case (121, []): moveCursor(to: table.selectedRow + pageRows)     // PgDn
-        case (53, []) where remoteFlag != nil || !busyOps.isEmpty:       // ⎋ stops connecting to a server
+        case (53, []) where remoteFlag != nil || !busyOps.isEmpty || stopsMove:   // ⎋ stops connecting to a server, going to a slow folder
             cancelBusy()
         default: return onCommandKey?(e) ?? false
         }
@@ -1578,7 +1587,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         let target = remote.map { $0.target.persisting(target.persist) == target ? $0.target : target } ?? target
         loadGen += 1
         let gen = loadGen
-        leaving = remote?.target != target || remote?.dir != dir ? gen : nil
+        leaving = remote?.target != target || remote?.dir != dir || keep != nil ? gen : nil
         let flag = CancelFlag()
         remoteFlag = flag
         let opening = remote?.target != target   // not a folder of the server already open here
@@ -1591,7 +1600,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         Task { [weak self] in
             if opening, await !ServerLock.authorize(target) {
                 guard let self, gen == loadGen else { return }
-                arrived(Result<Void, Error>.failure(CancellationError()))
+                arrived()
                 remoteFlag = nil
                 connecting = nil
                 busyMessage = busyOps.last?.message
@@ -1614,7 +1623,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 }
             }
             guard let self, gen == loadGen else { return }
-            arrived(result)
+            if case .failure(let e as SFTPError) = result, e.connection { missed = false }   // said once: no second login
+            arrived()
             remoteFlag = nil
             // Connected: not until the panel shows it — a moment with neither made it look unused, and its connection
             // was stopped right after the first listing (the next session logged in again).
