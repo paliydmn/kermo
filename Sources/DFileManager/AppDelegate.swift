@@ -112,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         SFTP.password = { SSHPasswords.get($0) }
         SFTP.hasPassword = { SSHPasswords.has($0) }
         SFTP.sudoPassword = { SudoPasswords.password($0, wrong: $1) }
+        SFTP.sudoPasswordKept = { SudoPasswords.known($0) }
         SFTP.sudoPasswordTaken = { SudoPasswords.taken($0, $1) }
         PanelViewController.toolsItem = { [unowned self] in toolsItem(for: $0) }
         PanelViewController.runItems = { [unowned self] in runItems($1, in: $0) }
@@ -665,7 +666,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     // MARK: - Panels (2–4)
 
     func wire(_ panel: PanelViewController) {   // internal: tests wire their panels as the app does
-        panel.showPerms = defaults.bool(forKey: "showPerms")
+        panel.hiddenColumns = hiddenColumns
+        panel.onHiddenColumns = { [unowned self] in hiddenColumns = $0 }
         panel.keyFor = { [unowned self] id in commands.first { $0.id == id }?.keys.first?.display }
         panel.onOpenInOther = { [unowned self, unowned panel] dir, server in   // the active panel's other; from another panel, the active one
             let to = panel === active ? other : active
@@ -696,6 +698,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
         panel.onGone = { [unowned self] in forgetGone([$0]) }
         panel.onGitChange = { [unowned self, unowned panel] in if panel === active { updateGitRow() } }
+        panel.onAddress = { [unowned self, unowned panel] in connect($0, panel: panel) }
         panel.onRemoteResult = { [unowned self] target, error in
             guard sftpErrors[ServerRow.key(target)] != error else { return }
             sftpErrors[ServerRow.key(target)] = error
@@ -1592,7 +1595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// Commands that would act on the local folder hidden behind a server panel (its `path`). Until they learn
     /// servers, they refuse there instead of quietly working on this Mac.
-    static let localOnly: Set<String> = ["go.tree", "panel.swap", "file.reveal", "file.symlink",
+    static let localOnly: Set<String> = ["go.tree", "panel.swap", "file.reveal", "file.share", "file.symlink",
                                          "file.hardlink", "file.split", "file.combine", "git.diff", "file.eject", "file.unmount",
                                          "git.log", "git.blame", "git.stage", "git.unstage", "admin.copy", "admin.move", "admin.mkdir", "admin.delete", "admin.shell",
                                          "git.switch", "git.newBranch", "git.commit", "git.sync", "git.publish", "git.pull", "git.push", "git.fetch", "git.init"]
@@ -1671,6 +1674,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             if let a = Self.titled(c, list.actions) { item.title = a.title }
             else if !Self.runsInList(id) { return false }
         }
+        if id == "file.share", activePanel?.canShare != true { return false }   // a server's, an archive's
         return Self.appWide.contains(id) || NSApp.keyWindow === window && canRun(id)
     }
 

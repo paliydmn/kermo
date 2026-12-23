@@ -72,7 +72,7 @@ The bottom row shows the keys of what has the focus. Each slot is the key, then 
 - **Viewer, editor, output windows** have a key bar of their own, the same component: see [Viewer and editor](viewer-editor.md).
 - **Command line:** under the panels, at rest one quiet line: where it runs (`~/Projects/site $`, on a server `web-01:/var/www $`), **Type a command** and **⌘E** at the end (click it to go there). While it has the focus, the bar shows its keys: **↩ Run in Shell**, **⇧↩ Output Window**, **⌘↩ Run in Terminal**, **↑↓ History**, **⎋ Back to Panel**, and what `%f %s %d %D` stand for; on a [root panel](root-panel.md) one more says **Runs as deploy, not root**.
 - **Quick filter:** while it has the focus, **↩ Keep**, **↓ Back to List**, **⎋ Clear**.
-- **Path field** (⌘L, or a click on an empty spot of the path bar): **↩ Go**, **⇥ Complete**, **⎋ Back to Panel**.
+- **Path field** (⌘L, or a click on an empty spot of the path bar): **↩ Go**, **⇥ Complete**, **⎋ Back to Panel**. It takes a server's address too, with its scheme (`sftp://deploy@web-01/etc`, `smb://nas/media`), as [Connect…](servers.md) does.
 - F1 lists the command line's, the quick filter's and the path field's keys after the menus' (it doesn't open from a text field: the field keeps F1).
 - ⌥ plus a digit does what its F-key does, so those layers sum them up in one slot: `⌥1…0 = F1…F10`, `⌥⇧4 5 6 8 = ⇧F4 5 6 8`.
 - On a server's panel F8 says **Delete…** in red: it deletes for good after asking, because a server has no Trash. Inside an archive F5 says **Extract**, and so does its menu item (**Extract To…**).
@@ -144,7 +144,7 @@ The lists that ask you to choose — Search (⇧⌘P, its rows under group heade
 Every command is in the menu bar, in groups, with its first shortcut. Switches have ✓ while they're on.
 
 - **Kermo:** About Kermo, Check for Updates…, Support Kermo…, Install “kermo” Command, and **Configuration ▸**: the files to edit (keymap, user menu, validators, filter presets), Open Config Folder, Reload Config, Check for Updates Automatically.
-- **File:** View, Edit, Quick Look, Get Info; Copy To…, Move To…, Rename…; New Folder…, New File…, **Links ▸**; Move to Trash, Put Back, Delete Permanently…; Compress…, Extract…, **Split & Combine ▸**; User Menu…, Open in Terminal, Run File On…, Report File On…, Reveal in Finder; Eject and Unmount; **As Administrator ▸**.
+- **File:** View, Edit, Quick Look, Get Info; Copy To…, Move To…, Rename…; New Folder…, New File…, **Links ▸**; Move to Trash, Put Back, Delete Permanently…; Compress…, Extract…, **Split & Combine ▸**; User Menu…, Open in Terminal, Run File On…, Report File On…, Reveal in Finder, Share…; Eject and Unmount; **As Administrator ▸**.
 - **Edit:** Undo, Cut, Copy, Paste, Find… for text; Copy Path, Copy Name, Move Here for files.
 - **Mark:** marking and masks; Mark Differences, Synchronize Folders…, Compare Files; **Tags ▸**.
 - **View:** Sidebar, AI Chat, Quick View, Terminal, Maximize Terminal, Activity; **Tabs ▸** (with the terminal's splits) and **Panels ▸**; Hidden Files, Permissions & Owner, Quick Filter, Filter Presets…, Calculate Folder Sizes, **Sort By ▸**; Theme… and the terminal's text size; Refresh.

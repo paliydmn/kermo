@@ -38,7 +38,7 @@ private func text(_ path: String) throws -> String { try String(contentsOf: root
 /// list fails here: document it, or add it below.
 private let keptByTheApp: Set<String> = [
     "aiChatShown",
-    "editorMoreTools", "folderSort", "lastMask", "listSort", "monitorSnooze", "panelPaths", "placeLastList", "panelSession", "panelTabIndex", "panelTabs", "recentFilters", "recentServers", "recentTags",
+    "editorMoreTools", "folderSort", "hiddenColumns", "lastMask", "listSort", "monitorSnooze", "panelPaths", "placeLastList", "panelSession", "panelTabIndex", "panelTabs", "recentFilters", "recentServers", "recentTags",
     "runOnServers", "runOnServersCommand", "searchCase", "searchHidden", "searchFrecency", "searchName", "searchRecent", "searchSpotlight",
     "searchTag", "searchText", "showHidden", "showPerms", "sidebarFolded", "sidebarVisible", "splitSize", "sshTabs", "terminalGroups", "terminalTabs", "theme", "toolsTableColumns", "toolsTableHeights", "toolsTableSort",
     "updateChecked", "updateLatest", "updateSkipped",

@@ -58,7 +58,7 @@ extension AppDelegate {
         SettingsTab(title: "Appearance", symbol: .appearance, groups: [
             ("Theme", [SettingsRow(title: "Theme", key: "theme", control: .themes, apply: { $0.applyTheme() })]),
             ("Panels", [
-                SettingsRow(title: "Permissions & Owner columns", note: "View ▸ Permissions & Owner", key: "showPerms", control: .command("view.perms")),
+                SettingsRow(title: "Permissions & Owner columns", note: "Each column: right-click a panel's column headers", key: "hiddenColumns", control: .command("view.perms")),
             ]),
             ("Key bar", [
                 SettingsRow(title: "Show a modifier's keys after holding it for", key: "keyBarHoldDelay",
@@ -124,6 +124,8 @@ extension AppDelegate {
             ]),
             ("Servers", [
                 SettingsRow(title: "SSH config", note: "~/.ssh/config: its hosts are in Connect to Server…", control: .buttons([("Edit SSH Config…", "ssh.config")])),
+                SettingsRow(title: "Find computers nearby", note: "While Connect to Server… or New SSH Session… is open: what announces SSH or file sharing on this network",
+                            key: "findNearby", control: .toggle(false)),
                 SettingsRow(title: "sudo password", note: "Kept in memory for 5 minutes after its last use; forgotten at screen lock, sleep and Disconnect", control: .info),
             ]),
         ]),

@@ -38,7 +38,7 @@ As in PuTTY: **selecting text copies it** — a drag, a double-click on a word, 
 
 ### Find and select
 
-- **⌘F** opens a find bar over the terminal. It searches the scrollback and the screen as you type; **Aa**, **.\*** and **Word** match case, take a regular expression, match whole words. ↩ finds the next one and ⇧↩ the one before, as the bar's arrows do; ⎋ closes it. With the keys in the text, the bar open or closed, ⌘G finds the next one. A match is selected but never copied: the clipboard keeps what you copied.
+- **⌘F** opens a find bar over the terminal. It searches the scrollback and the screen as you type; **Aa**, **.\*** and **Word** match case, take a regular expression, match whole words. ↩ finds the next one and ⇧↩ the one before, as the bar's arrows do; ⎋ closes it. ⌘G finds the next one from the find field and from the text, the bar open or closed. A match is selected but never copied: the clipboard keeps what you copied.
 - **More than the window shows:** drag past the window's top or bottom edge — the scrollback scrolls, and the selection grows with it until you let go. Or click where it starts, scroll to where it ends and ⇧-click there, as in Terminal.app: with nothing selected, a ⇧-click selects from the last click, and the selection is copied once. With a selection, a ⇧-click moves its end. The last click is forgotten when the lines move under it, as [marks](#marks-and-the-editor) are (⌘K, `clear`, a width change), or when its line is redrawn. A click in vim, less, mc or htop isn't remembered: they have the whole screen. A selection stays on its text as new lines come in; a program that redraws the screen under it (`clear`) drops it. ⌘A selects the whole scrollback and screen, and copies it.
 
 ### Links

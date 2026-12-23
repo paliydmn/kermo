@@ -76,10 +76,22 @@ extension AppDelegate {
         panels.forEach { $0.showHidden = on }
     }
 
+    /// The columns panels leave out (D-013). Before 2.6 there was one switch, `showPerms`, for the last three: it says
+    /// till a column is chosen, and is kept in step after.
+    var hiddenColumns: Set<String> {
+        get { defaults.stringArray(forKey: "hiddenColumns").map(Set.init) ?? (defaults.bool(forKey: "showPerms") ? [] : PanelViewController.permColumns) }
+        set {
+            defaults.set(newValue.sorted(), forKey: "hiddenColumns")
+            defaults.set(permsShown, forKey: "showPerms")
+            panels.forEach { $0.hiddenColumns = newValue }
+        }
+    }
+    /// Any of Permissions, Owner and Group.
+    var permsShown: Bool { !PanelViewController.permColumns.isSubset(of: hiddenColumns) }
+
+    /// All three at once.
     func togglePerms() {
-        let on = !defaults.bool(forKey: "showPerms")
-        defaults.set(on, forKey: "showPerms")
-        panels.forEach { $0.showPerms = on }
+        hiddenColumns = permsShown ? hiddenColumns.union(PanelViewController.permColumns) : hiddenColumns.subtracting(PanelViewController.permColumns)
     }
 
     func toggleGitOnly() {

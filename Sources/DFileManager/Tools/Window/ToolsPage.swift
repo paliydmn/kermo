@@ -31,6 +31,9 @@ final class ToolsPage: NSView, RowList {
     let title = NSTextField(labelWithString: "")
     let chips = NSStackView()
     let line = NSTextField(labelWithString: "")
+    /// In the header line's place where reading it takes a sudo password Kermo doesn't have: a page never asks by itself.
+    let askSudo = NSButton(title: "Needs the sudo password…", target: nil, action: nil)
+    private var sudoWanted: Set<String> = []   // by `headers`' keys
     /// "Installed by Kermo: dpl 0.7.1, 2 Nov" (§10.6).
     let installed = NSTextField(labelWithString: "")
     let tabs = NSSegmentedControl()
@@ -81,6 +84,7 @@ final class ToolsPage: NSView, RowList {
                 MenuAction.attach(to: thresholds) { [unowned self] in Task { await app.tools.thresholds(on: target, window: window) } },
                 MenuAction.attach(to: add) { [unowned self] in addMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: add.bounds.height + 4), in: add) },
                 MenuAction.attach(to: tabs) { [unowned self] in select(shown.indices.contains(tabs.selectedSegment) ? shown[tabs.selectedSegment].preset.id : nil) },
+                MenuAction.attach(to: askSudo) { [unowned self] in if let tool = current { readHeader(tool, asking: true) } },
                 MenuAction.attach(to: outputButton) { [unowned self] in output?() }]
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -92,13 +96,15 @@ final class ToolsPage: NSView, RowList {
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 10
+        askSudo.bezelStyle = .inline
+        askSudo.toolTip = "Asks for it and reads this tool's line"
         result.lineBreakMode = .byTruncatingTail
         result.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         outputButton.bezelStyle = .accessoryBarAction
         outputButton.isHidden = true
         let foot = NSStackView(views: [result, outputButton])
         body.setContentHuggingPriority(.init(1), for: .vertical)   // the body takes the height: a live tab's dashboard fills it, scrolling inside
-        let stack = NSStackView(views: [top, line, installed, tabRow, body, foot])
+        let stack = NSStackView(views: [top, line, askSudo, installed, tabRow, body, foot])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.distribution = .fill
@@ -344,13 +350,19 @@ final class ToolsPage: NSView, RowList {
 
     /// The open tab's `header` and what its version says, as the list's line above its rows has them: read over the
     /// connection that's up, once a page — not on a locked server (that asks Touch ID: a look, not a page's drawing).
-    private func readHeader(_ tool: LoadedTool) {
+    /// A sudo that wants a password gets the one Kermo has; none is asked for, but by a click (`asking`).
+    private func readHeader(_ tool: LoadedTool, asking: Bool = false) {
         let p = tool.preset, k = key + " " + p.id
-        guard headers[k] == nil, (p.list?.view.header ?? p.header) != nil || p.version != nil, !ServerLock.needsUnlock(target) else { return }
+        guard asking ? sudoWanted.contains(k) : headers[k] == nil, (p.list?.view.header ?? p.header) != nil || p.version != nil, !ServerLock.needsUnlock(target) else { return }
         headers[k] = ""
-        let lister = ToolListSource.lister(app, tool, server, target), env = SSHAskpass.env
+        sudoWanted.remove(k)   // a second click while it's read does nothing
+        if asking { showHeader() }
+        let lister = ToolListSource.lister(app, tool, server, target), env = SSHAskpass.env.merging(asking ? [:] : [SFTP.keptSudo: "1"]) { $1 }
         Task {
-            let r = await Blocking.run { try? lister.read(env, CancelFlag(), rows: false) }
+            let (r, wanted) = await Blocking.run { () -> (ToolListSource.Read?, Bool) in
+                do { let r = try lister.read(env, CancelFlag(), rows: false); return (r, r.noPassword) } catch { return (nil, error is ToolExec.NoPassword) }
+            }
+            if wanted { sudoWanted.insert(k) }
             if let v = r?.vars { app.tools.found[k] = v }
             if let v = r?.version { app.tools.versions[k] = .some(v) }
             headers[k] = r?.header ?? ""
@@ -362,6 +374,7 @@ final class ToolsPage: NSView, RowList {
         let k = key + " " + (tab ?? "")
         line.stringValue = [headers[k].flatMap { $0.isEmpty ? nil : $0 }, app.tools.versions[k] ?? nil].compactMap { $0 }.joined(separator: " · ")
         line.isHidden = line.stringValue.isEmpty || !up
+        askSudo.isHidden = !sudoWanted.contains(k) || !up
     }
 
     // MARK: What it does

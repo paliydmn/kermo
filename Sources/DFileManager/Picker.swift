@@ -225,7 +225,8 @@ final class Picker: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSTableView
         table.dataSource = self
         table.delegate = self
         table.target = self
-        table.doubleAction = #selector(choose)
+        table.refusesFirstResponder = true   // a click highlights: ↩, the arrows and typing stay the field's (D-248)
+        table.doubleAction = #selector(chooseClicked)
         table.menuFor = { [unowned self] row in
             guard let i = index(at: row), let menu = shown[i].menu else { return nil }   // an empty spot, a header: none
             table.selectRowIndexes([row], byExtendingSelection: false)   // what it acts on is what's highlighted
@@ -300,11 +301,14 @@ final class Picker: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSTableView
         if r == index(at: table.selectedRow) { updateBar() }   // its keys may have changed (a run started on it)
     }
 
-    /// Its rows as they are now (a list that fills in: Quick Open's folder): what's typed and highlighted stay.
+    /// Its rows as they are now (a list that fills in: Quick Open's folder): what's typed and highlighted stay, and
+    /// what's scrolled to, unless rows came above the highlighted one.
     func replace(_ items: [Item]) {
+        let row = table.selectedRow, top = table.visibleRect.origin
         selectID = highlighted?.id
         self.items = items
         filter()
+        if table.selectedRow == row { table.scroll(top) }
     }
 
     func has(_ id: String) -> Bool {
@@ -682,8 +686,12 @@ final class Picker: NSObject, NSWindowDelegate, NSTextFieldDelegate, NSTableView
         DispatchQueue.main.async { other(q, id, rows) }   // after focus is back on the main window
     }
 
-    @objc private func choose() {
-        guard let r = index(at: table.clickedRow >= 0 ? table.clickedRow : table.selectedRow) else { return NSSound.beep() }
+    /// A double-click: on a row, not on a header or below the last one.
+    @objc private func chooseClicked() { if index(at: table.clickedRow) != nil { choose() } else { NSSound.beep() } }
+
+    /// The highlighted row (a click's own first: it highlights) — ↩ after a click and ↓ runs what's highlighted.
+    private func choose() {
+        guard let r = index(at: table.selectedRow) else { return NSSound.beep() }
         let item = shown[r]
         if item.keepsOpen { return item.run() }
         onDismiss = nil

@@ -326,7 +326,7 @@ public final class SFTPClient: @unchecked Sendable {
         for part in path.split(separator: "/") {
             p += "/" + part
             guard let a = try lstat(p) else { try mkdir(p, mode: mode); continue }
-            if a.kind != .dir && a.kind != .link { throw SFTPError(message: "“\(p)” is not a folder") }
+            if a.kind != .dir && a.kind != .link { throw SFTPError(message: "“\(p)” is not a folder", code: Self.FAILURE) }
         }
     }
 

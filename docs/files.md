@@ -27,6 +27,7 @@ Every copy, move, Trash and delete gets a row above the key bar: files done of t
 - A copy on this Mac's own disk starts at once and counts the total alongside: until it's counted, the row reads `1234 · 56 MB · counting…` and the bar moves without a fraction. From a stick, a share or a disk image it counts first ("Scanning…"), as two walks would make a hard disk seek.
 
 - **Pause** (copies and moves) and **Cancel** sit on the row. Cancel stops at once: finished items stay, a half-written file is removed.
+- **Not enough room:** a copy or move that needs more than the destination has free asks once, saying how much is left to copy and how much is free: **Cancel** (↩) or **Copy Anyway** — it isn't refused, as Skip and Replace may make it fit. From this Mac's own disk the copy is under way by the time its size is known: it stops and asks about the rest; Cancel keeps the files copied whole. Copies on one APFS disk take no room, and a server that doesn't say what's free (no `statvfs@openssh.com`) isn't asked about.
 - Jobs on this Mac run one at a time and wait as **Queued**. **Start Now** (▶▶) runs one next to the others.
 - **▸** at the start of a row opens its files: the last few done, the one being copied, any that failed, and the picked items not begun yet.
 - When a copy or move is done, its row shows **✓** for a moment. One that finished with errors keeps its row in red, with **Show** and **Retry Failed**, until you close it with ×; nothing stops the window.
@@ -79,7 +80,7 @@ The **Activity** button in the toolbar (a clock going round; a ring that fills a
 
 ## Context menu
 
-Right-click an item for its menu: Open, Open With, Quick Look, View, Edit, Get Info, Reveal in Finder, Open in Terminal, **Run On ▸** for a file that runs, Copy Path and Copy Name, then New File…, Rename…, Copy Here As…, Copy To…, Move To… and Move to Trash (Delete… on a server). Clicking an item outside the marked ones acts on it alone.
+Right-click an item for its menu: Open, Open With, Quick Look, View, Edit, Get Info, Reveal in Finder, **Share…**, Open in Terminal, **Run On ▸** for a file that runs, Copy Path and Copy Name, then New File…, Rename…, Copy Here As…, Copy To…, Move To… and Move to Trash (Delete… on a server). Clicking an item outside the marked ones acts on it alone.
 
 ### Run a file
 
@@ -140,8 +141,8 @@ Drag items to the other panel, onto a folder row or onto a sidebar place; files 
 - ⌘I **Get Info** opens [Quick View](#preview) in the other panel on its **Info** tab, for the cursor's item (the folder itself on `..`); it follows the cursor from there. Rows, a name and its value: path, kind, size (the exact bytes, then short), owner, mode, flags, dates, inode, xattrs, quarantine, ACL and, once the cursor rests on a folder, its contents. Buttons: **chmod**, **chown**, **Hidden**, **Locked (uchg)**, **Remove Quarantine**, **Code Signature**, **MD5**, **SHA-1**, **SHA-256**. The first checksum you press reads the file once for all three; the other two then show at once. A refused change offers **Try as Administrator**. Moving the cursor or closing Quick View stops what's still on its way (a folder's size, a hash).
 - On a server, Info says what the folder's listing knew — server, path, kind, size, modified, owner, mode — and asks the server nothing; **Permissions & Owner…** (⌘⌥A) changes them there.
 - ⌥⌘A **Permissions & Owner…** takes `755`, `me:staff` or `644 me:staff` for the marked items. A part left as shown isn't changed. A numeric owner needs its colon (`1000:`); without it Kermo asks before taking the number as a mode. It doesn't enter folders and changes a symbolic link itself. On a server, where the server can (`lsetstat@openssh.com`: OpenSSH 8 and later on a recent system), Kermo changes each item itself — a link's owner, not its mode, never what it points to. Where it can't (an older server, or Ubuntu 20.04 and RHEL 8 for a mode), it leaves the links it listed out, and on a [root panel](root-panel.md) or a login as root it refuses and says why. When a mode change leaves links as they are, it says so.
-- View ▸ **Permissions & Owner** adds Permissions, Owner and Group columns to every panel (they drop out when a panel is too narrow).
-- ⇧⌘R **Reveal in Finder**, ⇧⌘C **Copy Path** and ⌥⌘C **Copy Name** (one per line) act on the marked items.
+- A right-click on a panel's column headers ticks the columns to show — Size, Modified, Permissions, Owner, Group — in every panel. Name always shows; Git comes and goes with a work tree. View ▸ **Permissions & Owner** switches the last three together. In a narrow panel columns drop out by themselves and come back when it widens; your choice stays.
+- ⇧⌘R **Reveal in Finder**, ⇧⌘C **Copy Path** and ⌥⌘C **Copy Name** (one per line) act on the marked items. **File ▸ Share…** (also in the context menu) opens macOS's list for them — AirDrop, Mail, Messages and the rest; Kermo sends nothing itself. Files on this Mac only.
 
 ## Administrator rights
 

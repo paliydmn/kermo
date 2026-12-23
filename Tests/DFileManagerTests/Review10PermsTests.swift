@@ -22,7 +22,7 @@ import Testing
     let columns = ["mode", "owner", "group"].compactMap { id in panel.table.tableColumns.first { $0.identifier.rawValue == id } }
     #expect(columns.count == 3 && columns.allSatisfy { $0.isHidden })
 
-    panel.showPerms = true
+    panel.hiddenColumns = []
     #expect(columns.allSatisfy { !$0.isHidden })
     func cell(_ col: NSTableColumn) -> String {
         (panel.tableView(panel.table, viewFor: col, row: 1) as? NSTableCellView)?.textField?.stringValue ?? "?"   // row 0 is ".."
@@ -39,6 +39,6 @@ import Testing
     #expect([NSUserName(), String(getuid())].contains(cell(columns[1])) && [group, String(st.st_gid)].contains(cell(columns[2])),
             "as the server's listing printed them: its names, or its numbers — never this Mac's names for its numbers")
 
-    panel.showPerms = false
+    panel.hiddenColumns = PanelViewController.permColumns
     #expect(columns.allSatisfy { $0.isHidden })
 }

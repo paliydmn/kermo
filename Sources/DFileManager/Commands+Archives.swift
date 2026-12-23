@@ -158,9 +158,14 @@ extension AppDelegate {
             let r = await active.busy("Listing “\(name)”…") { flag in try SSHCommand.capture(target, RemoteArchive.listCommand(file), env: env, cancel: flag) }
             switch r {
             case .success(let listing): showText(Data(listing.utf8), as: name + ".txt", prefix: "dfm-sftp-")
-            case .failure(let e): if !(e is CancellationError) { showError(e) }
+            case .failure(let e): if !(e is CancellationError) { showError(Self.notRoot(e, on: target)) }
             }
         }
+    }
+
+    /// A root panel's archives are read and unpacked as the login (D-028): a failure there says so.
+    static func notRoot(_ e: Error, on t: SFTPTarget) -> Error {
+        t.sudo ? JobErrorMessage(e.localizedDescription + "\n\nThis ran as you, not root.") : e
     }
 
     /// An archive on a server unpacks there (tar, unzip): into the other panel's folder when it's on the same
@@ -185,7 +190,7 @@ extension AppDelegate {
                 return top.filter(present.contains)
             }
             guard case .success(let clashes) = found else {
-                if case .failure(let e) = found, !(e is CancellationError) { showError(e) }
+                if case .failure(let e) = found, !(e is CancellationError) { showError(Self.notRoot(e, on: target)) }
                 return
             }
             guard let keep = await keepExisting(clashes, in: DirSync.place(.sftp(target), dest)) else { return }
@@ -193,6 +198,7 @@ extension AppDelegate {
             Shell.run(command, on: target, in: dir,
                       title: "Extract “\((item.name as NSString).lastPathComponent)” → \(dest) on \(target.host)") { [weak self] status in
                 AuditLog.write(target.asUser, "extract", paths: [file], to: dest, command: command, exit: status)   // ran as the user (ssh)
+                if status != 0, target.sudo { panel.flash("Extract failed: it ran as you, not root", error: true) }
                 for p in self?.panels ?? [] where p.remote?.target.asUser == target.asUser { p.reload() }
             }
         }

@@ -65,7 +65,7 @@ extension EmbeddedTerminal {
                 if case .failure(let e) = r {
                     let lines = e.localizedDescription.split(whereSeparator: \.isNewline).map(String.init)
                     why = ((e as? SFTPError)?.hostKey == nil ? lines.last : lines.first) ?? why
-                    if ToolMonitor.wouldAsk(e.localizedDescription) { break }   // refused, not unreachable: again is no use, and fail2ban counts
+                    if SFTP.wouldAsk(e.localizedDescription) { break }   // refused, not unreachable: again is no use, and fail2ban counts
                     continue
                 }
                 guard let self else { return }

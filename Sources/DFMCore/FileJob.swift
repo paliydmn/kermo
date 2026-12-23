@@ -72,6 +72,9 @@ public final class FileJob: @unchecked Sendable {
     public var resolveConflict: @Sendable (Conflict) -> (ConflictChoice, Bool) = { _ in (.skip, false) }
     /// Called on the worker thread. Return (choice, applyToAllRemaining).
     public var resolveError: @Sendable (_ path: String, _ message: String) -> (ErrorChoice, Bool) = { _, _ in (.skip, false) }
+    /// Too little room at the destination: the bytes still to write, the bytes free there. Called on the worker thread, at
+    /// most once a job; true: copy anyway. nil: not looked at (the assistant's copy: nobody is at the question).
+    public var resolveRoom: (@Sendable (_ need: Int64, _ free: Int64) -> Bool)?
     public var onFinish: @Sendable () -> Void = {}
     /// Synchronize: each path as Compare saw it (nil = nothing there). A pair or trash item whose path no longer
     /// matches changed after Compare: it is skipped and reported, never overwritten or trashed on a stale plan.
@@ -137,6 +140,16 @@ public final class FileJob: @unchecked Sendable {
     /// disk — an SSD, where two walks of one tree don't slow each other; a hard disk or a stick would seek between
     /// them). Never a move: it renames or deletes the sources from under the count.
     var countWhileCopying: Bool?
+    /// Set once the totals are known: `waitWhilePaused` takes it and looks at the room, on the worker's own thread — so
+    /// the question holds the copy by itself, whatever Pause says.
+    private var roomDue: (@Sendable () -> Int64?)?
+    /// The file being copied on this Mac, on the worker's thread: macOS takes its whole size from what's free as it begins.
+    private var partial: String?
+    /// Tests: what's free where a job writes, and whether a volume makes copies that take no room (APFS).
+    var freeAt: @Sendable (TransferFS, _ dir: String) -> Int64? = { $0.room($1) }
+    var clones: @Sendable (_ dir: String) -> Bool = {
+        (try? URL(fileURLWithPath: $0).resolvingSymlinksInPath().resourceValues(forKeys: [.volumeSupportsFileCloningKey]).volumeSupportsFileCloning) == true
+    }
     /// Tests: runs on the counting thread before it counts.
     var beforeCounting: @Sendable () -> Void = {}
     /// Whether going into folder `path` (`mount`: as its listing said) leaves the walk's volume (`dev`). Tests stand
@@ -234,6 +247,9 @@ public final class FileJob: @unchecked Sendable {
             update { $0.state = .scanning }
             if let destDir { sweepPartials(LocalFS(), destDir) }
             countsItems = kind == .move && destDir.map { d in sources.allSatisfy { Self.sameVolume($0, d) } } == true
+            // Clones take no room. ponytail: items from several volumes at once count whole, those that would clone too.
+            let into = destDir ?? pairs.first.map { ($0.dst as NSString).deletingLastPathComponent }
+            let roomIn = resolveRoom == nil || countsItems ? nil : into.flatMap { d in clones(d) && sources.allSatisfy { Self.sameVolume($0, d) } ? nil : d }
             let over = CancelFlag()   // stops a count still going once the copy is done: its totals are what was done
             defer {
                 over.cancel()
@@ -252,11 +268,12 @@ public final class FileJob: @unchecked Sendable {
                 Thread { [self] in
                     beforeCounting()
                     let (files, bytes) = count()
-                    if !over.isCancelled { update { $0.totalFiles = files; $0.totalBytes = bytes; $0.counting = false } }
+                    guard !over.isCancelled else { return }
+                    counted(files, bytes, LocalFS(), roomIn: roomIn)
                 }.start()
             } else {
                 let (files, bytes) = count()
-                update { $0.totalFiles = files; $0.totalBytes = bytes; $0.state = .running }
+                counted(files, bytes, LocalFS(), roomIn: roomIn)
             }
             for (src, dst) in pairs {
                 guard !isCancelled else { break }
@@ -483,6 +500,8 @@ public final class FileJob: @unchecked Sendable {
         func unlock() { if locked { lchflags(target, 0) } }
 
         update { $0.currentSize = size }
+        partial = target
+        defer { partial = nil }
         let ok = attempt(src) {
             let state = copyfile_state_alloc()
             defer { copyfile_state_free(state) }
@@ -537,9 +556,35 @@ public final class FileJob: @unchecked Sendable {
         lock.withLock { currentFileBytes = copied }
     }
 
-    /// Blocks the worker while paused. Polling is fine at this granularity.
+    /// Blocks the worker while paused. Polling is fine at this granularity. Where a copy stops to look at the room, too.
     func waitWhilePaused() {
-        while isPaused && !isCancelled { usleep(100_000) }
+        while true {
+            let (paused, cancelled, room) = lock.withLock { () -> (Bool, Bool, (@Sendable () -> Int64?)?) in
+                defer { roomDue = nil }
+                return (_paused, _cancelled, roomDue)
+            }
+            if cancelled { return }
+            if let room { askRoom(room) } else if paused { usleep(100_000) } else { return }
+        }
+    }
+
+    /// The totals are known; with `roomIn`, the worker looks at its next stop whether what's left fits in that folder.
+    func counted(_ files: Int, _ bytes: Int64, _ fs: TransferFS, roomIn dir: String?) {
+        lock.withLock {
+            (_progress.totalFiles, _progress.totalBytes, _progress.counting) = (files, bytes, false)
+            if _progress.state == .scanning { _progress.state = .running }   // not one that ended meanwhile
+            if let dir { roomDue = { [freeAt] in freeAt(fs, dir) } }
+        }
+    }
+
+    /// Asks if what's still to write is more than what's free now. Not refused: Skip and Replace may make it fit. An
+    /// unknown room isn't asked about. Cancel leaves what's copied whole, as ever, and nothing half-written.
+    private func askRoom(_ free: () -> Int64?) {
+        // Of the file under way, all that its partial holds or has reserved is out of `free` already.
+        let p = progress, held = partial.flatMap(Self.lstat).map { Int64($0.st_blocks) * 512 } ?? 0
+        let need = p.totalBytes - p.doneBytes + p.currentDone - max(held, p.currentDone)
+        guard need > 0, let resolveRoom, let free = free(), need > free, !isCancelled else { return }
+        if !resolveRoom(need, free) { cancel() }
     }
 
     // MARK: - Questions & errors

@@ -221,7 +221,7 @@ extension AppDelegate {
         cmd("view.hidden", "Hidden Files", ["cmd+shift+."], menu: "View", group: 3, short: "Hidden Files", aliases: "dotfiles show hidden files Show Hidden Files",
             on: { $0.defaults.bool(forKey: "showHidden") }) { $0.toggleHidden() },
         cmd("view.perms", "Permissions & Owner", [], menu: "View", group: 3, short: "Permissions", aliases: "mode rwx owner group columns Show Permissions & Owner",
-            on: { $0.defaults.bool(forKey: "showPerms") }) {
+            on: { $0.permsShown }) {
             $0.togglePerms()
         },
         cmd("view.refresh", "Refresh", ["cmd+r"], menu: "View", group: 5) { $0.active.reload() },
@@ -342,6 +342,7 @@ extension AppDelegate {
         cmd("file.reveal", "Reveal in Finder", ["cmd+shift+r"], menu: "File", group: 6, short: "Reveal", aliases: "show in finder") {
             NSWorkspace.shared.activateFileViewerSelecting($0.active.targetURLs)
         },
+        cmd("file.share", "Share…", [], menu: "File", group: 6, aliases: "send airdrop mail messages") { $0.active.share() },
         cmd("file.terminal", "Open in Terminal", ["cmd+opt+t"], menu: "File", group: 6, aliases: "shell console") { $0.openTerminal() },
         cmd("file.runOn", "Run File On…", [], menu: "File", group: 6, aliases: "run execute script program launch start") { $0.runFileOn() },
         cmd("file.reportOn", "Report File On…", [], menu: "File", group: 6, aliases: "run output result script program") { $0.runFileOn(.report) },

@@ -1099,6 +1099,14 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
             t.view.dropMarks()
             return true
         }
+        // The caret in the find bar's field: its field editor would take Find Next, with nothing of its own to find
+        // (D-206). Not ⇧⌘G: that's Go to Path.
+        if t.view.findBarHasKeys, Shortcut(event: e) == Shortcut("cmd+g") {
+            let next = NSMenuItem()
+            next.tag = NSTextFinder.Action.nextMatch.rawValue
+            t.view.performTextFinderAction(next)
+            return true
+        }
         if t.host != nil, !t.isRunning, !t.view.findBarHasKeys,   // ↩ and ⎋ in the find bar are the bar's
            e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, [36, 76, 53].contains(e.keyCode) {
             if e.keyCode != 53 { reconnect() } else if t.retrying {   // ⎋ first stops it, then closes the tab

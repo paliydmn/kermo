@@ -7,8 +7,10 @@ import UniformTypeIdentifiers
 final class PanelViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate, TabStripHost {
     private(set) var path: String
     var showHidden: Bool { didSet { applyView(select: currentName) } }
-    /// Permissions, Owner and Group columns (View ▸ Permissions & Owner); in a narrow panel they stay longer than Size and Modified.
-    var showPerms = false { didSet { if isViewLoaded { fitColumns() } } }
+    /// The columns not chosen (every panel's: `AppDelegate.hiddenColumns`); a narrow panel leaves out more by itself,
+    /// Permissions, Owner and Group last.
+    var hiddenColumns = PanelViewController.permColumns { didSet { if isViewLoaded { fitColumns() } } }
+    var onHiddenColumns: ((Set<String>) -> Void)?   // the header's menu changed them
     /// Only names git reports as changed (or folders with changes inside). Per panel, kept across folders.
     var gitOnly = false { didSet { applyView(select: currentName) } }
     var inGitRepo: Bool { git != nil }
@@ -265,7 +267,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     /// A server being connected to (first listing still running), for the sidebar.
     private(set) var connecting: SFTPTarget? { didSet { if connecting != oldValue { onSessionsChange?() } } }
     var onSessionsChange: (() -> Void)?
-    var onRemoteResult: ((SFTPTarget, String?) -> Void)?   // a listing came back: nil, or the error
+    var onRemoteResult: ((SFTPTarget, String?) -> Void)?   // a listing came back: nil, or what's wrong with the server
+    var onAddress: ((String) -> Void)?   // Go to Path with a server's address
     /// The folder's `git status`: the column, the branch in the status line, the sidebar's Git section.
     private(set) var git: GitStatus?
     var onGitChange: (() -> Void)?
@@ -436,7 +439,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         // Name starts narrow: a table wider than its clip view at first layout never tracks the panel's width, so
         // Size and Modified would stay cut off in a narrow panel. Name grows to fill (firstColumnOnlyAutoresizingStyle).
         for (id, title, width) in [("name", "Name", 60.0), ("git", "Git", 26), ("size", "Size", 80), ("mtime", "Modified", 125),
-                                   ("mode", "Permissions", 72), ("owner", "Owner", 60), ("group", "Group", 60)] {
+                                   ("mode", "Permissions", 84), ("owner", "Owner", 60), ("group", "Group", 60)] {
             let col = NSTableColumn(identifier: .init(id))
             col.headerCell = PanelHeaderCell()
             col.title = title
@@ -480,6 +483,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         table.setDraggingSourceOperationMask([.copy, .move, .generic], forLocal: true)
         table.menu = NSMenu()
         table.menu?.delegate = self
+        table.headerView?.menu = NSMenu()
+        table.headerView?.menu?.delegate = self
 
         systemCorner = table.cornerView
         corner.frame = systemCorner?.frame ?? .zero
@@ -604,7 +609,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
     private var header: NSStackView!
     private var footer: NSStackView!
 
-    private static let permColumns: Set<String> = ["mode", "owner", "group"]
+    static let permColumns: Set<String> = ["mode", "owner", "group"]
     /// A server folder's owner and group per name, as its listing printed them (names, or the server's numbers).
     private var remoteOwners: [String: (String, String)] = [:]
 
@@ -622,18 +627,23 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         // Asked for, the permission columns keep their room before Size and Modified.
         let (perms, rest) = (table.tableColumns.filter { Self.permColumns.contains($0.identifier.rawValue) },
                              table.tableColumns.filter { !Self.permColumns.contains($0.identifier.rawValue) })
+        var changed = false
         for col in perms + rest where col.identifier.rawValue != "name" {
             if col.identifier.rawValue == "git" {   // shown by git status, not by width
                 if !col.isHidden { room -= col.width + gap }
                 continue
             }
-            if !showPerms && Self.permColumns.contains(col.identifier.rawValue) {
+            if hiddenColumns.contains(col.identifier.rawValue) {
                 col.isHidden = true
                 continue
             }
             room -= col.width + gap
-            if col.isHidden != (room < 0) { col.isHidden = room < 0 }
+            if col.isHidden != (room < 0) { (col.isHidden, changed) = (room < 0, true) }
         }
+        // With a column come or gone the table can stay wider than the panel, and it doesn't shrink by itself: Name gives way.
+        guard changed, let name = table.tableColumns.first, let last = table.tableColumns.lastIndex(where: { !$0.isHidden }) else { return }
+        let over = table.rect(ofColumn: last).maxX - scroll.contentSize.width
+        if over > 0 { name.width = max(100, name.width - over) }
     }
 
     override func viewDidLoad() {
@@ -1616,7 +1626,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
                 onFailure?(error)
             case .failure(let error):
                 if error is CancellationError { flash("Stopped connecting to \(target.host)") }
-                else { onRemoteResult?(target, error.localizedDescription) }
+                else { onRemoteResult?(target, (error as? SFTPError)?.code != nil ? nil : error.localizedDescription) }   // it answered: the path is wrong, not the server
                 if let onFailure { return onFailure(error) }
                 if !(error is CancellationError) { NSSound.beep(); flash("\(target.host): \(error.localizedDescription)", error: true) }
             }
@@ -2942,6 +2952,10 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     private func pathKey(_ id: String, _ textView: NSTextView) {
         switch id {
+        case "path.go" where Self.isAddress(textView.string):   // another place altogether: as Connect takes it (D-248)
+            let address = textView.string
+            view.window?.makeFirstResponder(table)
+            onAddress?(address)
         case "path.go" where remote != nil:   // a path on the server
             let r = remote!, typed = textView.string
             let dir = ((typed.hasPrefix("/") ? typed : (r.dir as NSString).appendingPathComponent(typed)) as NSString).standardizingPath
@@ -2967,6 +2981,12 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         case "path.complete": complete(textView)
         default: break
         }
+    }
+
+    /// An address with its scheme. Without one it's a path: `web:/etc` and `host` are folder names too.
+    static func isAddress(_ s: String) -> Bool {
+        let s = s.trimmingCharacters(in: .whitespaces).lowercased()
+        return ["sftp://", "ssh://", "smb://", "nfs://", "afp://"].contains(where: s.hasPrefix)
     }
 
     private func resolve(_ input: String) -> String {
@@ -3154,6 +3174,7 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if menu === table.headerView?.menu { return fillColumns(menu) }
         if menu !== table.menu {   // "Open With", opening
             if let openWith { fillOpenWith(menu, for: openWith) }
             return
@@ -3174,6 +3195,18 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
             moveCursor(to: r)
         }
         fillMenu(menu, row: r)
+    }
+
+    /// The header's menu: the columns to show or hide, in every panel. Not Name, which stays, nor Git, which comes and
+    /// goes with a work tree; none in a list, whose columns are its own.
+    private func fillColumns(_ menu: NSMenu) {
+        guard list == nil else { return }
+        for c in table.tableColumns where !["name", "git"].contains(c.identifier.rawValue) {
+            let id = c.identifier.rawValue
+            let item = MenuAction.item(c.title) { [weak self] in self.map { $0.onHiddenColumns?($0.hiddenColumns.symmetricDifference([id])) } }
+            item.state = hiddenColumns.contains(id) ? .off : .on
+            menu.addItem(item)
+        }
     }
 
     /// The context menu of `row`'s item; of the folder for ".." and empty space (−1). Each item is a command.
@@ -3198,6 +3231,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         add("Edit", "file.edit")
         add("Get Info", "file.info")
         add("Reveal in Finder", "file.reveal")
+        add("Share…", "file.share")
+        if !canShare { menu.items.last?.action = nil }   // greyed: nothing of this Mac's to share
         add("Open in Terminal", "file.terminal")
         let run = Self.runItems(self, it)
         if !run.isEmpty { menu.addItem(.separator()) }
@@ -3272,6 +3307,21 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         forFolder = sender.tag == 1
         defer { forFolder = false }
         onCommand?(sender.representedObject as! String)
+    }
+
+    /// `targetURLs` has something, without making each: a menu asks as it opens.
+    var canShare: Bool { archive == nil && remote == nil && (!marked.isEmpty || cursorURL != nil) }
+
+    /// macOS's list of ways to share the marked files, at the cursor: what's sent, and where, is chosen there.
+    func share() {
+        let urls = targetURLs, r = table.selectedRow
+        guard !urls.isEmpty else { return flash("Nothing to share here") }
+        if r >= 0 { table.scrollRowToVisible(r) }
+        Self.showShare(urls, r >= 0 ? table.rect(ofRow: r).intersection(table.visibleRect) : table.visibleRect, table)
+    }
+    /// Replaced in tests.
+    static var showShare: @MainActor ([URL], NSRect, NSView) -> Void = {
+        NSSharingServicePicker(items: $0).show(relativeTo: $1, of: $2, preferredEdge: .minY)
     }
 
     @objc private func openWith(_ sender: NSMenuItem) {
