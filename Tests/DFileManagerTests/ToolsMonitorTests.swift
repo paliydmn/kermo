@@ -1764,6 +1764,7 @@ extension ServerLockTests {
         table.table.selectRowIndexes([1], byExtendingSelection: false)
         #expect(rowButtons(table, 1).map(\.title) == ["Open", "Check Now", "⋯"], "\(rowButtons(table, 1).map(\.title))")
         let checked = table.rows[1].record["checked"]
+        await toolsUntil { ToolValue.number(Date().timeIntervalSince1970.rounded()) != checked }   // whole seconds: the next check in another one
         press(rowButtons(table, 1).first { $0.title == "Check Now" })
         await toolsUntil { posts.sent.count == 1 }
         #expect(posts.sent.first?.body == "Sites: \(web.url)/down is down: 503" && monitor.worst(s).state == .critical, "\(posts.sent)")

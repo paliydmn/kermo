@@ -190,3 +190,19 @@ private let twoVolumes = FileJob.lstat(elsewhere)?.st_dev != FileJob.lstat((NSTe
     #expect(again.port == port)
     again.stop()
 }
+
+/// Swift 6.4's `#expect((x?.text ?? "").hasPrefix("a"))` passes whatever the text: a call on a parenthesized `?. … ??` that
+/// is the whole condition. With `== true` it checks.
+@Test func noExpectationThatAlwaysPasses() throws {
+    let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let always = try Regex(#"#(expect|require)\(\(.*\?\..* \?\? [^ ]*\)\.\w+(\([^{=]*\))?(, ".*)?\)\s*$"#).anchorsMatchLineEndings()
+    var seen = 0
+    for case let f as URL in try #require(FileManager.default.enumerator(at: tests, includingPropertiesForKeys: nil)) where f.pathExtension == "swift" {
+        seen += 1
+        for m in try String(contentsOf: f, encoding: .utf8).matches(of: always) where !m.0.contains("== true") {
+            Issue.record("\(f.lastPathComponent): add == true to \(m.0)")
+        }
+    }
+    #expect(seen > 50)
+    for form in [#"((a?.b ?? "").isEmpty)"#, #"(((w.v as? T)?.s ?? "").hasPrefix("hi"), "why")"#] { #expect("#expect\(form)".contains(always), "\(form)") }
+}

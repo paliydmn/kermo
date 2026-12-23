@@ -115,9 +115,9 @@ private final class CountingPreview: QLPreviewPanel {
     await waitListed(panel, 2)
     panel.setMarks(["a.txt"])
     #expect(cell(panel, "name", "a.txt")?.textField?.accessibilityLabel() == "marked")
-    #expect((cell(panel, "name", "b.txt")?.textField?.accessibilityLabel() ?? "").isEmpty)
+    #expect((cell(panel, "name", "b.txt")?.textField?.accessibilityLabel() ?? "").isEmpty == true)
     panel.unmarkAll()
-    #expect((cell(panel, "name", "a.txt")?.textField?.accessibilityLabel() ?? "").isEmpty)
+    #expect((cell(panel, "name", "a.txt")?.textField?.accessibilityLabel() ?? "").isEmpty == true)
 }
 
 /// A mark is a shape too: a ✓ in the name's gutter, in the mark's color — the accent in the System theme, white on the
