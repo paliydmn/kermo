@@ -19,6 +19,9 @@ Release:
 - **Dropped SSH sessions come back by themselves**, in a new shell in the same folder; never to a production or locked server, or as root: there ↩ does it. **Reconnect All SSH Sessions** starts every ended one, asking once a server. → [Terminal](docs/terminal.md#when-a-session-ends)
 - **Notify When Done** for a command running in the terminal: macOS tells you when it ends. → [Terminal](docs/terminal.md#notify-when-done)
 - **⇧⌘T** in the terminal reopens the tab closed last; panels have **Reopen Closed Tab** in a tab's menu and ⇧⌘P. → [Terminal](docs/terminal.md#tabs)
+- **Not enough room** is said before a copy or move runs out of it, on this Mac or a server: how much is left to copy, how much is free, **Cancel** or **Copy Anyway**. → [The operations queue](docs/files.md#the-operations-queue)
+- **Choose a panel's columns** with a right-click on their headers: Size, Modified, Permissions, Owner, Group. → [Tags, Info and permissions](docs/files.md#tags-info-and-permissions)
+- **Go to Path…** takes a server's address (`sftp://web-01/etc`, `smb://nas/media`), as Connect… does. → [Key bar](docs/window.md#key-bar)
 - Tabs of the terminal and the panels: drag to move, the middle button closes, a right-click menu, **+N** when they don't fit; terminal tabs can be renamed with a double-click. → [Panels and tabs](docs/window.md#panels-and-tabs)
 
 ### Changed

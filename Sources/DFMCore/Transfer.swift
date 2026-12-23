@@ -39,11 +39,14 @@ protocol TransferFS: AnyObject, Sendable {
     func setAttrs(_ path: String, mtime: Double?, mode: UInt32?) throws
     func reader(_ path: String, offset: Int64, size: Int64) throws -> PieceReader
     func writer(_ path: String, offset: Int64) throws -> PieceWriter
+    /// The bytes free to the user where folder `dir` is; nil: it can't tell.
+    func room(_ dir: String) -> Int64?
     /// Drops the connection (cancel); the next call connects again, unless the job was cancelled.
     func close()
 }
 
 extension TransferFS {
+    func room(_ dir: String) -> Int64? { nil }
     func lstat(_ paths: [String]) -> [Result<SFTPClient.Attrs?, Error>] { paths.map { p in Result { try lstat(p) } } }
     func list(_ dirs: [String]) -> [[(name: String, attrs: SFTPClient.Attrs)]?] { dirs.map { try? list($0) } }
     func remove(_ paths: [String]) -> [(path: String, error: Error)] { paths.compactMap { p in do { try remove(p); return nil } catch { return (p, error) } } }
@@ -162,6 +165,10 @@ final class RemoteFS: TransferFS, @unchecked Sendable {
     func setAttrs(_ path: String, mtime: Double?, mode: UInt32?) throws { try session().setAttrs(path, mtime: mtime, mode: mode) }
     func reader(_ path: String, offset: Int64, size: Int64) throws -> PieceReader { try session().openRead(path, offset: offset, sizeHint: size) }
     func writer(_ path: String, offset: Int64) throws -> PieceWriter { try session().openWrite(path, offset: offset) }
+    func room(_ dir: String) -> Int64? {
+        guard let c = try? session(), let asked = c.askFree(dir) else { return nil }
+        return c.free(answer: asked)
+    }
 }
 
 /// This Mac, through plain POSIX calls (the local side of an upload or download).
@@ -217,6 +224,15 @@ final class LocalFS: TransferFS, Sendable {
         guard fd >= 0 else { throw Self.posixError() }
         guard lseek(fd, off_t(offset), SEEK_SET) >= 0 else { Darwin.close(fd); throw Self.posixError() }
         return FDWriter(fd: fd, confirmed: offset)
+    }
+
+    /// "Important usage" counts what APFS would purge; FAT32 and exFAT say 0 there: then the plain figure. A volume that
+    /// doesn't say how big it is (some network ones) doesn't know what's free either.
+    func room(_ dir: String) -> Int64? {
+        guard let v = try? URL(fileURLWithPath: dir).resolvingSymlinksInPath()
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey, .volumeTotalCapacityKey]),
+            v.volumeTotalCapacity ?? 0 > 0 else { return nil }
+        return v.volumeAvailableCapacityForImportantUsage.flatMap { $0 > 0 ? $0 : nil } ?? v.volumeAvailableCapacity.map(Int64.init)
     }
 
     func close() {}
@@ -334,7 +350,7 @@ extension FileJob {
             bytes = bytes.saturatingAdd(m.bytes)
             depths.append(max(m.depth, 0))
         }
-        update { $0.totalFiles = files; $0.totalBytes = bytes; $0.state = .running }
+        counted(files, bytes, dst, roomIn: resolveRoom == nil || countsItems ? nil : destDir ?? work.first.map { ($0.1 as NSString).deletingLastPathComponent })
         for (((s, d), seen), depth) in zip(zip(work, seen), depths) {
             guard !isCancelled else { break }
             transferAcross(src, s, dst, d, move: kind == .move, maxDepth: depth, seen: seen)

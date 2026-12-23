@@ -27,6 +27,7 @@ Every copy, move, Trash and delete gets a row above the key bar: files done of t
 - A copy on this Mac's own disk starts at once and counts the total alongside: until it's counted, the row reads `1234 · 56 MB · counting…` and the bar moves without a fraction. From a stick, a share or a disk image it counts first ("Scanning…"), as two walks would make a hard disk seek.
 
 - **Pause** (copies and moves) and **Cancel** sit on the row. Cancel stops at once: finished items stay, a half-written file is removed.
+- **Not enough room:** a copy or move that needs more than the destination has free asks once, saying how much is left to copy and how much is free: **Cancel** (↩) or **Copy Anyway** — it isn't refused, as Skip and Replace may make it fit. From this Mac's own disk the copy is under way by the time its size is known: it stops and asks about the rest; Cancel keeps the files copied whole. Copies on one APFS disk take no room, and a server that doesn't say what's free (no `statvfs@openssh.com`) isn't asked about.
 - Jobs on this Mac run one at a time and wait as **Queued**. **Start Now** (▶▶) runs one next to the others.
 - **▸** at the start of a row opens its files: the last few done, the one being copied, any that failed, and the picked items not begun yet.
 - When a copy or move is done, its row shows **✓** for a moment. One that finished with errors keeps its row in red, with **Show** and **Retry Failed**, until you close it with ×; nothing stops the window.

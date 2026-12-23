@@ -73,6 +73,15 @@ final class OpsController {
                     if let self { self.askError(path, message, local: local, done) } else { done((.abort, false)) }
                 }
             }
+            let dir = job.destDir ?? job.pairs.first.map { ($0.dst as NSString).deletingLastPathComponent } ?? "/", move = job.kind == .move
+            job.resolveRoom = { [weak self] need, free in
+                // Off the main thread: a disk that sleeps answers late.
+                let volume = side == .local ? (try? URL(fileURLWithPath: dir).resolvingSymlinksInPath().resourceValues(forKeys: [.volumeLocalizedNameKey]))?.volumeLocalizedName : nil
+                return Self.ask(false) { done in
+                    guard let window = self?.window else { return done(false) }
+                    AppDelegate.sheet(Self.roomQuestion(need: need, free: free, volume: volume, on: side, move: move).alert(), on: window) { done($0 == 0) }
+                }
+            }
         }
         job.onFinish = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.finished(job) } }
@@ -396,6 +405,17 @@ final class OpsController {
             alert.suppressionButton?.title = c.bothDirs ? "Apply to all remaining folders" : "Apply to all remaining conflicts"
         }
         return ConflictQuestion(alert: alert, choices: choices, older: older, link: link)
+    }
+
+    /// Too little room (review 7): not a refusal — Skip and Replace may make it fit — with ↩ on Cancel.
+    static func roomQuestion(need: Int64, free: Int64, volume: String?, on side: Endpoint, move: Bool) -> Confirm {
+        var q = Confirm("", action: move ? "Move Anyway" : "Copy Anyway")
+        var place = volume.map { "“\($0)”" } ?? "this Mac"
+        if case .sftp(let t) = side { q.on([t]); place = q.place }
+        q.title = "Not enough room on \(place)"
+        q.note = "\(ByteCountFormatter.short(need)) still to \(move ? "move" : "copy"), \(ByteCountFormatter.short(free)) free there."
+        q.returnCancels = true
+        return q
     }
 
     private func askError(_ path: String, _ message: String, local: Bool, _ done: @escaping @Sendable ((FileJob.ErrorChoice, Bool)) -> Void) {
