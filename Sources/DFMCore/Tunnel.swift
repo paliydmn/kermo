@@ -234,6 +234,8 @@ public final class TunnelListener: @unchecked Sendable {
         func taken(_ e: Int32) -> Tunnel.Problem {
             Tunnel.Problem(message: e == EADDRINUSE ? "Port \(port) is in use on this Mac" : "Can't listen on port \(port): \(String(cString: strerror(e)))")
         }
+        // A shell being started holds a port just closed for a moment (till its exec): not "in use" for that.
+        for _ in 0..<5 where !Self.isFree(port) { usleep(20_000) }
         for (family, host) in [(AF_INET, "0.0.0.0"), (AF_INET6, "::")] {   // IPv4's wildcard: a dual-stack [::] too
             let probe = Self.bound(family, host, port)
             guard probe.fd >= 0 else { throw taken(probe.error) }
