@@ -1595,7 +1595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     /// Commands that would act on the local folder hidden behind a server panel (its `path`). Until they learn
     /// servers, they refuse there instead of quietly working on this Mac.
-    static let localOnly: Set<String> = ["go.tree", "panel.swap", "file.reveal", "file.symlink",
+    static let localOnly: Set<String> = ["go.tree", "panel.swap", "file.reveal", "file.share", "file.symlink",
                                          "file.hardlink", "file.split", "file.combine", "git.diff", "file.eject", "file.unmount",
                                          "git.log", "git.blame", "git.stage", "git.unstage", "admin.copy", "admin.move", "admin.mkdir", "admin.delete", "admin.shell",
                                          "git.switch", "git.newBranch", "git.commit", "git.sync", "git.publish", "git.pull", "git.push", "git.fetch", "git.init"]
@@ -1674,6 +1674,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             if let a = Self.titled(c, list.actions) { item.title = a.title }
             else if !Self.runsInList(id) { return false }
         }
+        if id == "file.share", activePanel?.targetURLs.isEmpty != false { return false }   // a server's, an archive's
         return Self.appWide.contains(id) || NSApp.keyWindow === window && canRun(id)
     }
 

@@ -3226,6 +3226,8 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         add("Edit", "file.edit")
         add("Get Info", "file.info")
         add("Reveal in Finder", "file.reveal")
+        add("Share…", "file.share")
+        if remote != nil || archive != nil { menu.items.last?.action = nil }   // greyed: nothing of this Mac's to share
         add("Open in Terminal", "file.terminal")
         let run = Self.runItems(self, it)
         if !run.isEmpty { menu.addItem(.separator()) }
@@ -3300,6 +3302,18 @@ final class PanelViewController: NSViewController, NSTableViewDataSource, NSTabl
         forFolder = sender.tag == 1
         defer { forFolder = false }
         onCommand?(sender.representedObject as! String)
+    }
+
+    /// macOS's list of ways to share the marked files, at the cursor: what's sent, and where, is chosen there.
+    func share() {
+        let urls = targetURLs, r = table.selectedRow
+        guard !urls.isEmpty else { return flash("Nothing to share here") }
+        if r >= 0 { table.scrollRowToVisible(r) }
+        Self.showShare(urls, r >= 0 ? table.rect(ofRow: r).intersection(table.visibleRect) : table.visibleRect, table)
+    }
+    /// Replaced in tests.
+    static var showShare: @MainActor ([URL], NSRect, NSView) -> Void = {
+        NSSharingServicePicker(items: $0).show(relativeTo: $1, of: $2, preferredEdge: .minY)
     }
 
     @objc private func openWith(_ sender: NSMenuItem) {

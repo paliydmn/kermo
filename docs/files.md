@@ -80,7 +80,7 @@ The **Activity** button in the toolbar (a clock going round; a ring that fills a
 
 ## Context menu
 
-Right-click an item for its menu: Open, Open With, Quick Look, View, Edit, Get Info, Reveal in Finder, Open in Terminal, **Run On ▸** for a file that runs, Copy Path and Copy Name, then New File…, Rename…, Copy Here As…, Copy To…, Move To… and Move to Trash (Delete… on a server). Clicking an item outside the marked ones acts on it alone.
+Right-click an item for its menu: Open, Open With, Quick Look, View, Edit, Get Info, Reveal in Finder, **Share…**, Open in Terminal, **Run On ▸** for a file that runs, Copy Path and Copy Name, then New File…, Rename…, Copy Here As…, Copy To…, Move To… and Move to Trash (Delete… on a server). Clicking an item outside the marked ones acts on it alone.
 
 ### Run a file
 
@@ -142,7 +142,7 @@ Drag items to the other panel, onto a folder row or onto a sidebar place; files 
 - On a server, Info says what the folder's listing knew — server, path, kind, size, modified, owner, mode — and asks the server nothing; **Permissions & Owner…** (⌘⌥A) changes them there.
 - ⌥⌘A **Permissions & Owner…** takes `755`, `me:staff` or `644 me:staff` for the marked items. A part left as shown isn't changed. A numeric owner needs its colon (`1000:`); without it Kermo asks before taking the number as a mode. It doesn't enter folders and changes a symbolic link itself. On a server, where the server can (`lsetstat@openssh.com`: OpenSSH 8 and later on a recent system), Kermo changes each item itself — a link's owner, not its mode, never what it points to. Where it can't (an older server, or Ubuntu 20.04 and RHEL 8 for a mode), it leaves the links it listed out, and on a [root panel](root-panel.md) or a login as root it refuses and says why. When a mode change leaves links as they are, it says so.
 - A right-click on a panel's column headers ticks the columns to show — Size, Modified, Permissions, Owner, Group — in every panel. Name always shows; Git comes and goes with a work tree. View ▸ **Permissions & Owner** switches the last three together. In a narrow panel columns drop out by themselves and come back when it widens; your choice stays.
-- ⇧⌘R **Reveal in Finder**, ⇧⌘C **Copy Path** and ⌥⌘C **Copy Name** (one per line) act on the marked items.
+- ⇧⌘R **Reveal in Finder**, ⇧⌘C **Copy Path** and ⌥⌘C **Copy Name** (one per line) act on the marked items. **File ▸ Share…** (also in the context menu) opens macOS's list for them — AirDrop, Mail, Messages and the rest; Kermo sends nothing itself. Files on this Mac only.
 
 ## Administrator rights
 
