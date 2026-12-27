@@ -181,13 +181,15 @@ private func buttons(_ v: NSView) -> [NSButton] { v.subviews.flatMap { ($0 as? N
 
     // On its way: said in the middle only after a moment, ⎋ as a key there too.
     panel.loadError = nil
+    let start = Date()
     let running = Task { await panel.busy("Connecting to web…") { flag in
         let end = Date() + 5
         while !flag.isCancelled && Date() < end { usleep(10_000) }
         return 1
     } }
     await until { panel.busyMessage != nil }
-    #expect(panel.empty?.title != "Connecting to web…", "not at once")
+    let early = panel.empty?.title != "Connecting to web…"
+    #expect(early || Date().timeIntervalSince(start) >= PanelViewController.busyShows, "not at once")   // a loaded Mac may come here late
     await until { panel.emptyShown?.title == "Connecting to web…" }
     #expect(panel.emptyShown == .init(title: "Connecting to web…", keys: [KeySlot(key: "⎋", label: "Cancel", id: "cancel")]))
     let cancel = try #require(buttons(panel.view).first { $0.identifier?.rawValue == "cancel" })

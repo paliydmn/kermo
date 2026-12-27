@@ -298,6 +298,14 @@ private typealias Saved = EmbeddedTerminal.SavedTab
     term.restore(local([d[0], d[0], d[0]], shown: 2))
     _ = term.show(cwd: d[0])
     #expect(term.tabs.count == 3 && term.current === term.tabs[2] && term.tabs.filter(\.isRunning).count == 1)
+    // Split: its focus isn't saved, so the pane of the folder counts too.
+    let split = empty()
+    defer { split.tabs.forEach { $0.view.process?.terminate() } }
+    var saved = local([d[0], "/tmp"], shown: 1)
+    saved.tabs[1].panes.append(saved.tabs[0].panes[0])
+    split.restore(saved)
+    _ = split.show(cwd: d[0])
+    #expect(split.tabs.count == 3 && split.current === split.tabs[2], "\(split.tabs.map(\.isRunning))")
 }
 
 /// ⌃O in another folder: the restored tab starts there. A folder gone meanwhile: the nearest above it, said.
