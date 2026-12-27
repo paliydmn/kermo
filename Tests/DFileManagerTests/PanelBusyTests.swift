@@ -13,9 +13,9 @@ import Testing
     let panel = PanelViewController(tabs: [dir], index: 0, showHidden: false)
     panel.loadViewIfNeeded()
     for _ in 0..<500 where panel.table.numberOfRows < 2 { try await Task.sleep(for: .milliseconds(10)) }   // "..", then "f": the folder's own load, which clears the status line, done
-    // Waits for ⎋, or gives up after a few seconds and succeeds (a call ⎋ didn't reach).
+    // Waits for ⎋, or gives up after a minute and succeeds (a call ⎋ didn't reach).
     let untilCancelled: @Sendable (CancelFlag) -> Int = { flag in
-        let end = Date() + 3
+        let end = Date() + 60
         while !flag.isCancelled && Date() < end { usleep(10_000) }
         return 1
     }

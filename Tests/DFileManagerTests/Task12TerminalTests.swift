@@ -204,7 +204,9 @@ private func tempDir(_ name: String) throws -> String {
     try #require(term.run("touch m2", cwd: other) != nil)
     await until("m2") { FileManager.default.fileExists(atPath: other + "/m2") }
     // The echo reaches the buffer after the pty read, off the main thread: wait for it (the folder wraps over the 75-column screen; m2 proves where).
-    await until("cd echoed") { text(shell).contains(" cd /") }
+    // With a long prompt (CI's host name) the line wraps between `cd` and the folder too.
+    await until { text(shell).filter { !$0.isWhitespace }.contains("cd/") }
+    #expect(text(shell).filter { !$0.isWhitespace }.contains("cd/"), "cd echoed: \(text(shell))")
     #expect(!text(shell).contains("heltouch"))
     #expect(shell.shellCwd == other && term.tabs.count == 1)
     await atPrompt(shell)

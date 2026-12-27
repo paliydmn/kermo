@@ -223,6 +223,7 @@ private func freePorts(_ n: Int) throws -> [Int] {
         let c = dial(p[0])
         defer { close(c) }
         await until { tunnels.connections(db.tunnels[0], of: db) == 1 }
+        #expect(echoes(c, "up"), "its child runs: one still starting would end with the port")
         #expect(tunnels.quitNote() == "Tunnels: Postgres (1 connection) — they close")
         #expect(tunnels.described(server: ServerRow.key(db.target)) == "Postgres (1 connection), Redis")
 
@@ -237,6 +238,7 @@ private func freePorts(_ n: Int) throws -> [Int] {
         let c2 = dial(p[0])   // on the port listening anew
         defer { close(c2) }
         await until { tunnels.connections(db.tunnels[0], of: db) == 1 }
+        #expect(echoes(c2, "up"))
         tunnels.moving(db.tunnels[0], of: db)   // the sheet, saving another local port
         db.tunnels[0].localPort = p[2]
         tunnels.sync([db])

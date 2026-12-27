@@ -143,7 +143,7 @@ extension ServerLockTests {
         await toolsUntil { NSApp.windows.contains { $0.title == "Count Errors — localhost" } }
         let out = try #require(NSApp.windows.first { $0.title == "Count Errors — localhost" })
         defer { out.close() }
-        #expect(((out.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").hasPrefix("2"), "the text went to its stdin")
+        #expect(((out.docFrame?.scroll.documentView as? NSTextView)?.string ?? "").hasPrefix("2") == true, "the text went to its stdin")
         #expect(asked == ["Count Errors on localhost?", "Exactly what runs on localhost", "Count Errors on localhost?"], "it always asks: the text leaves the window")
         #expect(info.contains("Sends 3 lines (") && info.contains("of that window's text to its input on localhost:\nok\nerror one\nerror two"), "\(info)")
         #expect(shown.contains("[3 lines of text]") && !shown.contains("error one"), "shown — and logged on production — as how much it was: \(shown)")

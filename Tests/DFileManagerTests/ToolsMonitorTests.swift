@@ -291,7 +291,8 @@ extension ServerLockTests {
         if case .watched(let s, _) = w.rows[1] { #expect(s.title == "localhost") } else { Issue.record("no WATCHED row: \(w.rows)") }
         #expect(w.sidebar.selectedRow == 1, "the page's server, now under WATCHED")
         #expect(app.idleServers([SavedServer(address: "localhost")!.target]).isEmpty, "a watched server's connection isn't idle")
-        #expect(live(page)?.strip.stringValue.hasPrefix("Watched in the background · every 1 s") == true)
+        await toolsUntil { live(page)?.strip.stringValue.hasPrefix("Watched") == true }   // the page draws a turn of the main loop later
+        #expect(live(page)?.strip.stringValue.hasPrefix("Watched in the background · every 1 s") == true, "\(live(page)?.strip.stringValue ?? "no page")")
 
         closeWindows()
         try await Task.sleep(for: .milliseconds(400))
@@ -895,7 +896,7 @@ extension ServerLockTests {
         press(rowButtons(table, 0).first { $0.title == "Folder" })
         await toolsUntil { touched == 1 }
         try await Task.sleep(for: .milliseconds(200))
-        #expect(touched == 1 && shown.count == 1, "locked: Touch ID first, and nothing without it")
+        #expect(touched == 1 && shown.count == 1, "locked: Touch ID first, and nothing without it (asked \(touched)×: \(page.result.stringValue))")
     }
 
     /// A dashboard table keeps its cursor on its row's key (review 3, PR A): through a sample that reorders the rows,
@@ -1764,6 +1765,7 @@ extension ServerLockTests {
         table.table.selectRowIndexes([1], byExtendingSelection: false)
         #expect(rowButtons(table, 1).map(\.title) == ["Open", "Check Now", "⋯"], "\(rowButtons(table, 1).map(\.title))")
         let checked = table.rows[1].record["checked"]
+        await toolsUntil { ToolValue.number(Date().timeIntervalSince1970.rounded()) != checked }   // whole seconds: the next check in another one
         press(rowButtons(table, 1).first { $0.title == "Check Now" })
         await toolsUntil { posts.sent.count == 1 }
         #expect(posts.sent.first?.body == "Sites: \(web.url)/down is down: 503" && monitor.worst(s).state == .critical, "\(posts.sent)")

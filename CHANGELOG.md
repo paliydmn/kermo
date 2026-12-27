@@ -37,6 +37,7 @@ Release:
 - A root panel says that a search, and an archive that failed, ran as you and not as root. → [Root panel](docs/root-panel.md#what-runs-as-root)
 - A folder that keeps changing (a build, a download), or a copy that ends, no longer drops the move you had just begun to another folder or server. ⎋ stops going to a folder that takes too long.
 - A tunnel edited while a terminal tab was opening could say its own port was in use.
+- A hidden temp file an older version left beside a saved file after a crash could stay there for good.
 - A path that isn't there no longer marks its server with a red ◆.
 - A panel's last column is no longer cut off when more columns show than fit: Name gives way. → [Tags, Info and permissions](docs/files.md#tags-info-and-permissions)
 - In ⇧⌘P and the other lists ↩, the arrows and typing work after a click on a row; ⌘G works in the terminal's find field.

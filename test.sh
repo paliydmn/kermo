@@ -27,6 +27,9 @@ if [[ -n $DFM_TEST_DISK ]]; then
   set -- --scratch-path "$D/build-${PWD:t}" "$@"
   echo "test.sh: building and testing on $DFM_TEST_DISK"
 fi
+# At most 16 tests at once: all 870 app tests together kept the main thread busy for 30 s at a stretch on CI (3 cores), and
+# waits ran out; here it takes as long either way.
+export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-16}
 P=/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib
 if [[ $(xcode-select -p) == /Library/Developer/CommandLineTools && -f $P ]]; then
   exec swift test -Xswiftc -load-plugin-library -Xswiftc $P "$@"

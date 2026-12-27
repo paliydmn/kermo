@@ -184,18 +184,19 @@ private func tempDir() throws -> String {
     try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
     defer { try? fm.removeItem(atPath: dir) }
     let now = Int(Date().timeIntervalSince1970), old = Date(timeIntervalSinceNow: -2 * 86_400)
-    let stale = [".dfm-save-\(now - 2 * 86_400)-\(UUID().uuidString)", ".dfm-save-\(UUID().uuidString)"]
+    let stale = [".dfm-save-\(now - 2 * 86_400)-\(UUID().uuidString)", ".dfm-save-\(UUID().uuidString)", ".dfm-save-180859E4\(UUID().uuidString.dropFirst(8))"]
     let fresh = [".dfm-save-\(now - 60)-\(UUID().uuidString)", ".dfm-save-\(now)-\(UUID().uuidString)"]
     for (i, n) in (stale + fresh).enumerated() {
         try Data("half a save\n".utf8).write(to: URL(fileURLWithPath: dir + "/" + n))
-        if i != 3 { try fm.setAttributes([.modificationDate: old], ofItemAtPath: dir + "/" + n) }   // a running one's name is new, its date may not be
+        if i != 4 { try fm.setAttributes([.modificationDate: old], ofItemAtPath: dir + "/" + n) }   // a running one's name is new, its date may not be
     }
     try Data("original\n".utf8).write(to: URL(fileURLWithPath: dir + "/doc.txt"))
     let e = try Editor(URL(fileURLWithPath: dir + "/doc.txt"))
     defer { e.close() }
     e.textView.string = "edited\n"
     #expect(await e.save())
-    #expect(try fm.contentsOfDirectory(atPath: dir).sorted() == (fresh + ["doc.txt"]).sorted())
+    let left = try fm.contentsOfDirectory(atPath: dir).sorted()
+    #expect(left == (fresh + ["doc.txt"]).sorted())
 }
 
 /// They swap the one `Editor.runAsAdmin`: one at a time.

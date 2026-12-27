@@ -274,7 +274,7 @@ extension ServerLockTests {
         await toolsUntil { jobs.state(j.id)?.lost == true }
         #expect(jobs.job(j.id)?.running == true)
         ToolRunner.hasMaster = { _ in true }
-        for _ in 0..<5 { await toolsUntil { jobs.job(j.id)?.running == false } }   // the next look (every 5 s)
+        await toolsUntil { jobs.job(j.id)?.running == false }   // the next look (every 5 s)
         let text = String(decoding: jobs.state(j.id)?.text ?? Data(), as: UTF8.self)
         #expect(jobs.job(j.id)?.said == "deployed v13" && text.components(separatedBy: "start v1").count == 2, "\(text)")
     }
@@ -304,7 +304,7 @@ extension ServerLockTests {
         lb.ops.toolJobs = relaunched
         #expect(relaunched.job(j.id)?.running == true && relaunched.state(j.id)?.follow == nil, "not connected: not followed")
         ToolRunner.hasMaster = { _ in true }
-        for _ in 0..<5 { await toolsUntil { relaunched.job(j.id)?.running == false } }
+        await toolsUntil { relaunched.job(j.id)?.running == false }
         let end = try #require(relaunched.job(j.id))
         #expect(end.said == "deployed v13", "the last of the log read after the relaunch: \(end)")
         await toolsUntil { relaunched.unseen == 1 }

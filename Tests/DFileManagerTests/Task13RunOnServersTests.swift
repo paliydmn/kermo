@@ -16,7 +16,7 @@ import Testing
     var outcomes: [Int: MultiRun.Outcome] = [:]
     Shell.run("echo hi; echo no >&2; exit 3", on: servers, skipped: ["vault"], env: [:], title: title) { outcomes[$0] = $1 }
     let w = try #require(NSApp.windows.first { $0.title == title })
-    for _ in 0..<500 where !w.statusText.contains("done") { try await Task.sleep(for: .milliseconds(10)) }
+    await until { w.statusText.contains("done") }
     #expect(outcomes == [0: .exit(3), 1: .exit(3)], "each server's, as it ended")
     let storage = try #require(text(w))
     let lines = storage.string.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -33,12 +33,12 @@ import Testing
 
     let slow = "Run on 2 servers: dfm-" + UUID().uuidString.prefix(6)
     var ended: [Int: MultiRun.Outcome] = [:]
-    Shell.run("echo start; sleep 5; echo done", on: servers, skipped: [], env: [:], title: slow) { ended[$0] = $1 }
+    Shell.run("echo start; sleep 60; echo done", on: servers, skipped: [], env: [:], title: slow) { ended[$0] = $1 }
     let s = try #require(NSApp.windows.first { $0.title == slow })
     defer { s.close() }
-    for _ in 0..<300 where text(s)?.string.components(separatedBy: "start").count != 3 { try await Task.sleep(for: .milliseconds(10)) }
+    await until { text(s)?.string.components(separatedBy: "start").count == 3 }
     s.windowController?.cancelOperation(nil)
-    for _ in 0..<300 where !s.statusText.contains("stopped ·") { try await Task.sleep(for: .milliseconds(10)) }
+    await until { s.statusText.contains("stopped ·") }
     #expect(ended == [0: .stopped, 1: .stopped] && s.isVisible && text(s)?.string.hasSuffix("⎋ 2 stopped\n") == true)
     #expect(s.subtitle == "2 servers" && s.statusText.hasPrefix("stopped · "))
     s.windowController?.cancelOperation(nil)
@@ -79,14 +79,14 @@ import Testing
     let r = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber,
                                           context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15))
     #expect(w.performKeyEquivalent(with: r) && asked.isEmpty, "not while it runs")
-    for _ in 0..<300 where !(ended && w.statusText.contains("done")) { try await Task.sleep(for: .milliseconds(10)) }
+    await until { ended && w.statusText.contains("done") }
     #expect(OutputWindow.keys(of: w)?.map { "\($0.key) \($0.title)" } == ["⎋ Close", "⌘R Run Again", "⌘C Copy", "⌘S Save…"], "its key bar and F1")
     #expect(w.performKeyEquivalent(with: r))
-    for _ in 0..<100 where asked.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    await until { !asked.isEmpty }
     #expect(asked.count == 1 && asked[0] === w && w.isVisible, "not started again: it stays")
     answer.value = true
     _ = w.performKeyEquivalent(with: r)
-    for _ in 0..<100 where w.isVisible { try await Task.sleep(for: .milliseconds(10)) }
+    await until { !w.isVisible }
     #expect(asked.count == 2 && !w.isVisible)
 }
 
@@ -95,12 +95,12 @@ import Testing
     _ = NSApplication.shared
     let title = "dfm esc " + UUID().uuidString.prefix(6)
     var status: Int32?
-    Shell.run("echo before; sleep 30", in: NSTemporaryDirectory(), title: title) { status = $0 }
+    Shell.run("echo before; sleep 120", in: NSTemporaryDirectory(), title: title) { status = $0 }
     let w = try #require(NSApp.windows.first { $0.title == title })
-    for _ in 0..<300 where text(w)?.string.hasPrefix("before") != true { try await Task.sleep(for: .milliseconds(10)) }
+    await until { text(w)?.string.hasPrefix("before") == true }
     #expect(w.statusText == "running…" && OutputWindow.keys(of: w)?.map { "\($0.key) \($0.title)" } == ["⎋ Stop", "⌘C Copy", "⌘S Save…"])
     w.windowController?.cancelOperation(nil)
-    for _ in 0..<300 where status == nil { try await Task.sleep(for: .milliseconds(10)) }
+    await until { status != nil }
     #expect(status != nil && status != 0 && w.isVisible && text(w)?.string.hasPrefix("before\n") == true, "stopped, still showing it")
     #expect(w.statusText.hasPrefix("exit ") && OutputWindow.keys(of: w)?.map(\.title) == ["Close", "Copy", "Save…"], "\(w.statusText)")
     w.windowController?.cancelOperation(nil)
@@ -193,7 +193,7 @@ extension ServerLockTests {
     AppDelegate.start(String(title.dropFirst("Run on 2 servers: ".count)) + "; exit 4", on: run, of: 2, skipped: skipped, env: [:])
     let w = try #require(NSApp.windows.first { $0.title.hasPrefix(title) })
     defer { w.close() }
-    for _ in 0..<500 where !FileManager.default.fileExists(atPath: AuditLog.path) { try await Task.sleep(for: .milliseconds(10)) }
+    await until { FileManager.default.fileExists(atPath: AuditLog.path) }
     Config.flush()   // the line itself, not only the file
     let line = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: AuditLog.path))) as? [String: Any])
     #expect(line["action"] as? String == "command" && line["exit"] as? Int == 4 && (line["command"] as? String)?.hasSuffix("; exit 4") == true)
