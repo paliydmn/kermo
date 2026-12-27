@@ -291,6 +291,15 @@ private typealias Saved = EmbeddedTerminal.SavedTab
     #expect(term.savedTabs.tabs == saved.tabs, "where they were")
 }
 
+/// Several restored tabs in the panel's folder: ⌃O shows the one that was current at Quit, not the first.
+@MainActor @Test func theCurrentTabIsBackAmongThoseOfOneFolder() throws {
+    let d = try folders("a"), term = empty()
+    defer { term.tabs.forEach { $0.view.process?.terminate() } }
+    term.restore(local([d[0], d[0], d[0]], shown: 2))
+    _ = term.show(cwd: d[0])
+    #expect(term.tabs.count == 3 && term.current === term.tabs[2] && term.tabs.filter(\.isRunning).count == 1)
+}
+
 /// ⌃O in another folder: the restored tab starts there. A folder gone meanwhile: the nearest above it, said.
 @MainActor @Test func aRestoredShellGoesToThePanelsFolderOrTheNearestThere() async throws {
     let d = try folders("a", "b"), term = empty()

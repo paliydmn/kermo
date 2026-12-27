@@ -504,11 +504,12 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate, NSSpli
 
     // MARK: - Tabs
 
-    /// A shell started in `cwd`, shown: a tab back from a restart if there's one not started yet — that folder's, the
-    /// current one, any —, so they don't pile up; else a new tab.
+    /// A shell started in `cwd`, shown: a tab back from a restart if there's one not started yet — that folder's, else
+    /// any; the current one first —, so they don't pile up; else a new tab.
     func shell(in cwd: String) {
-        let waiting = tabs.filter { $0.waiting != nil }   // compared as text: `realpath` would touch each one's disk
-        guard let t = waiting.first(where: { $0.waiting == cwd }) ?? waiting.first(where: { $0 === current }) ?? waiting.first else {
+        let waiting = tabs.filter { $0.waiting != nil }, there = waiting.filter { $0.waiting == cwd }   // compared as text: `realpath` would touch each one's disk
+        let these = there.isEmpty ? waiting : there
+        guard let t = these.first(where: { $0 === current }) ?? these.first else {
             newShell(cwd: cwd)
             return
         }
