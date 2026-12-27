@@ -15,6 +15,8 @@ Release:
 
 ## [Unreleased]
 
+## [2.6] - 2026-12-27
+
 ### Added
 - **Dropped SSH sessions come back by themselves**, in a new shell in the same folder; never to a production or locked server, or as root: there ↩ does it. **Reconnect All SSH Sessions** starts every ended one, asking once a server. → [Terminal](docs/terminal.md#when-a-session-ends)
 - **Notify When Done** for a command running in the terminal: macOS tells you when it ends. → [Terminal](docs/terminal.md#notify-when-done)
@@ -654,7 +656,8 @@ The first public release. Kermo was previously called DFileManager; settings and
 - **Themes:** System, Midnight Commander, Far Manager and 10 more.
 - **`fm` command** to open folders from the shell.
 
-[Unreleased]: https://github.com/paliydmn/kermo/compare/v2.5.1...HEAD
+[Unreleased]: https://github.com/paliydmn/kermo/compare/v2.6...HEAD
+[2.6]: https://github.com/paliydmn/kermo/releases/tag/v2.6
 [2.5.1]: https://github.com/paliydmn/kermo/releases/tag/v2.5.1
 [2.5]: https://github.com/paliydmn/kermo/releases/tag/v2.5
 [2.4]: https://github.com/paliydmn/kermo/releases/tag/v2.4
