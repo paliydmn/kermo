@@ -21,8 +21,8 @@ Release:
 - **Dropped SSH sessions come back by themselves**, in a new shell in the same folder; never to a production or locked server, or as root: there ↩ does it. **Reconnect All SSH Sessions** starts every ended one, asking once a server. → [Terminal](docs/terminal.md#when-a-session-ends)
 - **Notify When Done** for a command running in the terminal: macOS tells you when it ends. → [Terminal](docs/terminal.md#notify-when-done)
 - **⇧⌘T** in the terminal reopens the tab closed last; panels have **Reopen Closed Tab** in a tab's menu and ⇧⌘P. → [Terminal](docs/terminal.md#tabs)
-- **Not enough room** is said before a copy or move runs out of it, on this Mac or a server: how much is left to copy, how much is free, **Cancel** or **Copy Anyway**. → [The operations queue](docs/files.md#the-operations-queue)
-- **Find Computers Nearby…** in ⌃⌘K and ⌘K lists the computers on your network that announce SSH, SFTP or file sharing: ↩ connects or mounts, ⌘E saves. Nothing is looked for till you ask. → [Connect](docs/servers.md#connect)
+- **Not enough room** is said before a copy or move runs out of it, on this Mac or a server: how much is left to copy, how much is free, **Cancel** or **Copy Anyway** (**Move Anyway**). → [The operations queue](docs/files.md#the-operations-queue)
+- **Find Computers Nearby…** in ⌃⌘K and ⌘K lists the computers on your network that announce SSH or SFTP, in ⌃⌘K file sharing too: ↩ connects or mounts, ⌘E saves. Nothing is looked for till you ask. → [Connect](docs/servers.md#connect)
 - **Share…** in the File and context menus: AirDrop, Mail, Messages for the marked files. → [Tags, Info and permissions](docs/files.md#tags-info-and-permissions)
 - **Choose a panel's columns** with a right-click on their headers: Size, Modified, Permissions, Owner, Group. → [Tags, Info and permissions](docs/files.md#tags-info-and-permissions)
 - **Go to Path…** takes a server's address (`sftp://web-01/etc`, `smb://nas/media`), as Connect… does. → [Key bar](docs/window.md#key-bar)
@@ -30,16 +30,18 @@ Release:
 
 ### Changed
 - Local terminal tabs come back after a restart, in their folders; a shell starts when its tab is first shown.
-- A server's tab says its folder too: `web-01 · nginx` in the terminal, `nginx · web-01` in a panel.
+- An ended SSH session you start again (↩) opens in the folder it was in, not in the home folder.
+- A server's tab in the terminal says its folder too (`web-01 · nginx`); in a panel the folder comes first (`nginx · web-01`).
 
 ### Fixed
 - Tools: a watched server whose host key has changed, or that refuses because too many keys were offered, says **needs login** instead of being tried again and again. → [Tools](docs/tools.md)
 - A tunnel whose password question was cancelled, or got a wrong password, doesn't ask again for 30 seconds: a database client that keeps retrying no longer brings it back every few seconds. → [Tunnels](docs/tunnels.md)
 - Opening a server's page in the Tools window no longer brings up a sudo password question by itself: a button there says the password is needed.
 - A root panel says that a search, and an archive that failed, ran as you and not as root. → [Root panel](docs/root-panel.md#what-runs-as-root)
-- A folder that keeps changing (a build, a download), or a copy that ends, no longer drops the move you had just begun to another folder or server. ⎋ stops going to a folder that takes too long.
-- A tunnel edited while a terminal tab was opening could say its own port was in use.
-- A hidden temp file an older version left beside a saved file after a crash could stay there for good.
+- When a folder keeps changing (a build, a download) or a copy ends, Kermo no longer cancels your going to another folder or server. ⎋ stops opening a folder that takes too long.
+- ⌘E ↩ no longer runs the command somewhere else when the panel's folder is gone: the terminal says **is gone: not run**.
+- A tunnel edited while a terminal tab is opening no longer says its own port is in use.
+- A hidden temp file that an older version left beside a saved file after a crash no longer stays there for good.
 - A path that isn't there no longer marks its server with a red ◆.
 - A panel's last column is no longer cut off when more columns show than fit: Name gives way. → [Tags, Info and permissions](docs/files.md#tags-info-and-permissions)
 - In ⇧⌘P and the other lists ↩, the arrows and typing work after a click on a row; ⌘G works in the terminal's find field.
